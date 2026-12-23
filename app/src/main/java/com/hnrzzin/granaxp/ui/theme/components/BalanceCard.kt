@@ -17,8 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.hnrzzin.granaxp.ui.theme.GranaXPTheme
-import java.text.NumberFormat
-import java.util.Locale
+import com.hnrzzin.granaxp.utils.formatCurrency
 
 /**
  * Componente responsável por exibir o resumo financeiro do usuário.
@@ -163,13 +162,6 @@ private fun FinancialIndicator(
             )
         }
     }
-}
-
-/**
- * Função auxiliar para formatar valores do tipo Double no padrão de moeda Brasileira (BRL).
- */
-private fun formatCurrency(value: Double): String {
-    return NumberFormat.getCurrencyInstance(Locale("pt", "BR")).format(value)
 }
 
 // ============================================================================

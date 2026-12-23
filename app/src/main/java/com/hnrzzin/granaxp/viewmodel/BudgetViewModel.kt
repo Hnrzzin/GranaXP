@@ -2,17 +2,16 @@ package com.hnrzzin.granaxp.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.google.firebase.Timestamp
 import com.hnrzzin.granaxp.model.BudgetModel
 import com.hnrzzin.granaxp.model.BudgetPlanType
 import com.hnrzzin.granaxp.repositories.BudgetRepository
-import com.hnrzzin.granaxp.repositories.TransactionRepository
-import com.hnrzzin.granaxp.model.TransactionType
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.util.Calendar
+import com.hnrzzin.granaxp.repositories.pendingExpenseDates
+import kotlinx.coroutines.CancellationException
 
 // 1. CORRIGIDO: Estado isolado para carregar e listar os orçamentos na tela
 sealed class BudgetUiState {
@@ -36,7 +35,6 @@ sealed class BudgetAutomationWarning {
 
 class BudgetViewModel(private val userId: String) : ViewModel() {
     private val repository = BudgetRepository(userId)
-    private val transactionRepository = TransactionRepository(userId)
 
     // CORRIGIDO: Agora usa BudgetUiState para monitorar a lista
     private val _uiState = MutableStateFlow<BudgetUiState>(BudgetUiState.Loading)
@@ -48,9 +46,23 @@ class BudgetViewModel(private val userId: String) : ViewModel() {
     private val _automationWarning = MutableStateFlow<BudgetAutomationWarning?>(null)
     val automationWarning: StateFlow<BudgetAutomationWarning?> = _automationWarning.asStateFlow()
 
+    /** Sobe a cada despesa lançada aqui, para o histórico se atualizar. */
+    private val _postedExpenses = MutableStateFlow(0)
+    val postedExpenses: StateFlow<Int> = _postedExpenses.asStateFlow()
+
     init {
-        checkAndPayFixedBudgets()
-        checkAndCloseVariableBudgets()
+        postMonthlyExpenses(
+            BudgetPlanType.FIXO,
+            BudgetAutomationWarning.FixedPaymentFailed(
+                "Não foi possível confirmar o pagamento de alguns gastos fixos. Verifique sua conexão."
+            ),
+        )
+        postMonthlyExpenses(
+            BudgetPlanType.VARIAVEL,
+            BudgetAutomationWarning.VariableCloseFailed(
+                "Não foi possível fechar alguns gastos variáveis do mês. Verifique sua conexão."
+            ),
+        )
         fetchBudgets()
     }
 
@@ -67,105 +79,47 @@ class BudgetViewModel(private val userId: String) : ViewModel() {
     }
 
     fun resetActionState() {
-        _actionState.value = BudgetActionState.Idle
+        // Um envio em andamento não pode ser esquecido: reabrir o formulário permitiria repeti-lo.
+        if (_actionState.value !is BudgetActionState.Loading) _actionState.value = BudgetActionState.Idle
     }
 
     fun dismissAutomationWarning() {
         _automationWarning.value = null
     }
 
-    private fun checkAndPayFixedBudgets() {
-        viewModelScope.launch {
-            try {
-                val fixedBudgets = repository.getFixedBudgets()
-                val today = Calendar.getInstance()
-                val currentDay = today.get(Calendar.DAY_OF_MONTH)
-                val currentMonth = today.get(Calendar.MONTH)
-                val currentYear = today.get(Calendar.YEAR)
-
-                fixedBudgets.forEach { budget ->
-                    val lastPayment = budget.lastPaymentDate?.toDate()?.let {
-                        Calendar.getInstance().apply { time = it }
-                    }
-                    val alreadyPaidThisMonth = lastPayment != null &&
-                            lastPayment.get(Calendar.MONTH) == currentMonth &&
-                            lastPayment.get(Calendar.YEAR) == currentYear
-
-                    val dueDayReached = budget.dueDay?.let { currentDay >= it } ?: true
-
-                    if (!alreadyPaidThisMonth && dueDayReached) {
-                        transactionRepository.createTransaction(
-                            title = budget.category,
-                            amount = budget.limitAmount,
-                            type = TransactionType.DESPESA,
-                            category = budget.category,
-                            isAutomatic = true
-                        )
-
-                        val updatedBudget = budget.copy(
-                            isPaid = true,
-                            lastPaymentDate = Timestamp.now()
-                        )
-                        repository.updateBudget(updatedBudget)
-                    }
-                }
-            } catch (e: Exception) {
-                _automationWarning.value = BudgetAutomationWarning.FixedPaymentFailed(
-                    "Não foi possível confirmar o pagamento de alguns gastos fixos. Verifique sua conexão."
-                )
-            }
-        }
-    }
-
     /**
-     * Regra de negócio #4 (Gasto Variável):
-     * No momento em que o app detecta que o mês virou desde a última
-     * referência (`lastClosedMonth`), gera a transação automática com o
-     * valor atual declarado (que pode ter sido editado pelo usuário ao
-     * longo do mês) e rola o mesmo valor para o mês seguinte, atualizando
-     * apenas a referência de mês.
+     * Regra de negócio #4: gastos fixos são lançados a partir do vencimento e os
+     * variáveis na virada do mês, com o valor declarado, que segue valendo no mês seguinte.
+     * Os fixos dos meses em que o app não foi aberto também são lançados.
      */
-    private fun checkAndCloseVariableBudgets() {
+    private fun postMonthlyExpenses(type: BudgetPlanType, warning: BudgetAutomationWarning) {
         viewModelScope.launch {
+            var failed = false
             try {
-                val variableBudgets = repository.getVariableBudgets()
-                val today = Calendar.getInstance()
-                val currentMonth = today.get(Calendar.MONTH)
-                val currentYear = today.get(Calendar.YEAR)
-
-                variableBudgets.forEach { budget ->
-                    val lastClosed = budget.lastClosedMonth?.toDate()?.let {
-                        Calendar.getInstance().apply { time = it }
+                repository.getBudgets(type)
+                    .filter { it.pendingExpenseDates(Calendar.getInstance()).isNotEmpty() }
+                    .forEach { budget ->
+                        // A falha de um gasto não impede os demais; a próxima abertura tenta de novo.
+                        try {
+                            repository.postPendingExpenses(budget.id)
+                            _postedExpenses.value++
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            failed = true
+                        }
                     }
-                    val sameMonthAsReference = lastClosed != null &&
-                            lastClosed.get(Calendar.MONTH) == currentMonth &&
-                            lastClosed.get(Calendar.YEAR) == currentYear
-
-                    if (!sameMonthAsReference && budget.limitAmount > 0.0) {
-                        transactionRepository.createTransaction(
-                            title = budget.category,
-                            amount = budget.limitAmount,
-                            type = TransactionType.DESPESA,
-                            category = budget.category,
-                            isAutomatic = true
-                        )
-
-                        val updatedBudget = budget.copy(
-                            lastClosedMonth = Timestamp.now()
-                            // limitAmount permanece o mesmo — rola pro próximo mês
-                        )
-                        repository.updateBudget(updatedBudget)
-                    }
-                }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _automationWarning.value = BudgetAutomationWarning.VariableCloseFailed(
-                    "Não foi possível fechar alguns gastos variáveis do mês. Verifique sua conexão."
-                )
+                failed = true
             }
+            if (failed) _automationWarning.value = warning
         }
     }
 
     fun createBudget(category: String, limitAmount: Double, type: BudgetPlanType, dueDay: Int? = null) {
+        if (_actionState.value is BudgetActionState.Loading) return
         viewModelScope.launch {
             _actionState.value = BudgetActionState.Loading
 
@@ -209,7 +163,7 @@ class BudgetViewModel(private val userId: String) : ViewModel() {
                 repository.deleteBudget(budget)
                 fetchBudgets()
             } catch (e: Exception) {
-                _actionState.value = BudgetActionState.Error("Falha ao deletar orçamento: ${e.message}")
+                _uiState.value = BudgetUiState.Error("Falha ao deletar orçamento: ${e.message}")
             }
         }
     }

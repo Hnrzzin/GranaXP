@@ -11,6 +11,25 @@ import org.junit.Test
 class LessonLearningStateTest {
 
     @Test
+    fun refreshingProgressMatchesAFullReload() {
+        val modules = listOf(ModuleModel(idModule = "m"))
+        val lessons = listOf(
+            LessonModel(id = "a", moduleId = "m", order = 0),
+            LessonModel(id = "b", moduleId = "m", order = 1),
+            LessonModel(id = "legacy", moduleId = ""),
+        )
+        val progress = listOf(
+            LessonProgressModel(lessonId = "a", isCompleted = true),
+            LessonProgressModel(lessonId = "legacy"),
+        )
+        val refreshed = buildLearningContent(modules, lessons, emptyList()).withProgress(progress)
+
+        assertEquals(buildLearningContent(modules, lessons, progress), refreshed)
+        assertTrue(refreshed.modules.single().isLessonUnlocked(1))
+        assertFalse(refreshed.withProgress(emptyList()).modules.single().isLessonUnlocked(1))
+    }
+
+    @Test
     fun legacyLessonsRemainAvailableWhenModuleCatalogIsEmpty() {
         val legacyLesson = LessonModel(id = "legacy-1", moduleId = "")
 
@@ -65,15 +84,19 @@ class LessonLearningStateTest {
         assertTrue(state.modules[1].isLessonUnlocked(0))
     }
 
-    @Test(expected = IllegalStateException::class)
-    fun lessonWithUnknownModuleIsRejectedInsteadOfJoiningGlobalSequence() {
-        val orphanLesson = LessonModel(id = "orphan", moduleId = "missing-module")
-
-        buildLearningContent(
-            modules = emptyList(),
-            allLessons = listOf(orphanLesson),
+    @Test
+    fun lessonWithUnknownModuleIsLeftOutWithoutHidingTheOthers() {
+        val state = buildLearningContent(
+            modules = listOf(ModuleModel(idModule = "module-1")),
+            allLessons = listOf(
+                LessonModel(id = "orphan", moduleId = "missing-module"),
+                LessonModel(id = "valid", moduleId = "module-1"),
+            ),
             progressList = emptyList(),
         )
+
+        assertEquals(listOf("valid"), state.lessons.map { it.lesson.id })
+        assertTrue(state.legacyLessons.isEmpty())
     }
 
     @Test

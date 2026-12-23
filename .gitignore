@@ -20,3 +20,6 @@ firebase-debug.log
 firestore-debug.log
 ui-debug.log
 firestore-tests/firestore-schema-analysis.local.md
+/keystore.properties
+*.jks
+*.keystore

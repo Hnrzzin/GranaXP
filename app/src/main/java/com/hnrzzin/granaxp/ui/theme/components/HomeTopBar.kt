@@ -82,7 +82,8 @@ fun HomeTopBar(
                         .height(8.dp)
                         .clip(CircleShape),
                     color = GranaXPColors.Yellow400,
-                    trackColor = GranaXPColors.Emerald800
+                    trackColor = GranaXPColors.Emerald800,
+                    drawStopIndicator = {}
                 )
             }
 

@@ -26,7 +26,7 @@ fun AppBottomNavigationBar(
 ) {
     NavigationBar(
         containerColor = GranaXPColors.White,
-        contentColor = GranaXPColors.Gray400,
+        contentColor = GranaXPColors.Gray500,
         tonalElevation = 0.dp,
         modifier = Modifier.border(width = 1.dp, color = GranaXPColors.Gray200)
     ) {
@@ -65,7 +65,7 @@ fun AppBottomNavigationBar(
 private fun navItemColors() = NavigationBarItemDefaults.colors(
     selectedIconColor = GranaXPColors.Emerald600,
     selectedTextColor = GranaXPColors.Emerald600,
-    unselectedIconColor = GranaXPColors.Gray400,
-    unselectedTextColor = GranaXPColors.Gray400,
+    unselectedIconColor = GranaXPColors.Gray500,
+    unselectedTextColor = GranaXPColors.Gray500,
     indicatorColor = GranaXPColors.White // remove o "pill" de fundo padrão do Material3 atrás do ícone ativo
 )

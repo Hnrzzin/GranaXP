@@ -8,17 +8,18 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import com.hnrzzin.granaxp.ui.theme.components.AppModalBottomSheet
 import com.hnrzzin.granaxp.ui.theme.components.AppModalHeader
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -27,6 +28,8 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -36,6 +39,8 @@ import com.hnrzzin.granaxp.ui.theme.GranaXPColors
 import com.hnrzzin.granaxp.ui.theme.components.AppBottomNavigationBar
 import com.hnrzzin.granaxp.ui.theme.components.AppTab
 import com.hnrzzin.granaxp.viewmodel.*
+import com.hnrzzin.granaxp.ui.theme.components.RetryableError
+import com.hnrzzin.granaxp.ui.theme.components.DarkStatusBarIcons
 
 @Composable
 fun ProfileScreen(
@@ -47,6 +52,7 @@ fun ProfileScreen(
     onLogout: () -> Unit,
     onAccountDeleted: () -> Unit
 ) {
+    DarkStatusBarIcons()
     val userState by userViewModel.uiState.collectAsStateWithLifecycle()
     val actionState by userViewModel.actionState.collectAsStateWithLifecycle()
     val achievementState by achievementViewModel.uiState.collectAsStateWithLifecycle()
@@ -57,11 +63,16 @@ fun ProfileScreen(
     }
 
     var showEditNameDialog by remember { mutableStateOf(false) }
+    // Sobrevive à rotação: fechar no meio deixaria trocar de aba e interromper a exclusão.
+    var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
     var achievementsExpanded by remember { mutableStateOf(true) }
 
     LaunchedEffect(actionState) {
         when (actionState) {
-            UserActionState.Success -> userViewModel.resetActionState()
+            UserActionState.Success -> {
+                showEditNameDialog = false
+                userViewModel.resetActionState()
+            }
             UserActionState.AccountDeleted -> {
                 userViewModel.resetActionState()
                 onAccountDeleted()
@@ -90,9 +101,7 @@ fun ProfileScreen(
                     }
                 }
                 is UserUiState.Error -> {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(state.message, color = GranaXPColors.Error)
-                    }
+                    RetryableError(state.message, onRetry = userViewModel::fetchUser)
                 }
                 is UserUiState.Success -> {
                     val user = state.user
@@ -120,6 +129,7 @@ fun ProfileScreen(
                         SettingsSection(
                             onEditName = { showEditNameDialog = true },
                             onLogout = onLogout,
+                            onDeleteAccount = { showDeleteDialog = true }
                         )
 
                         AchievementsAccordion(
@@ -141,14 +151,26 @@ fun ProfileScreen(
         EditNameDialog(
             currentName = (userState as? UserUiState.Success)?.user?.name ?: "",
             isSaving = actionState is UserActionState.Loading,
-            onConfirm = { newName ->
-                userViewModel.updateName(newName)
+            errorMessage = (actionState as? UserActionState.Error)?.message,
+            onConfirm = userViewModel::updateName,
+            onDismiss = {
                 showEditNameDialog = false
-            },
-            onDismiss = { showEditNameDialog = false }
+                userViewModel.resetActionState()
+            }
         )
     }
 
+    if (showDeleteDialog) {
+        DeleteAccountDialog(
+            isDeleting = actionState is UserActionState.Loading,
+            errorMessage = (actionState as? UserActionState.Error)?.message,
+            onConfirm = userViewModel::deleteAccount,
+            onDismiss = {
+                showDeleteDialog = false
+                userViewModel.resetActionState()
+            }
+        )
+    }
 }
 
 // ---------- Header com gradiente ----------
@@ -251,7 +273,8 @@ private fun ProfileHeaderGradient(
                         .height(6.dp)
                         .clip(CircleShape),
                     color = GranaXPColors.Yellow400,
-                    trackColor = GranaXPColors.White.copy(alpha = 0.20f)
+                    trackColor = GranaXPColors.White.copy(alpha = 0.20f),
+                    drawStopIndicator = {}
                 )
             }
 
@@ -277,6 +300,7 @@ private fun ProfileHeaderGradient(
 private fun SettingsSection(
     onEditName: () -> Unit,
     onLogout: () -> Unit,
+    onDeleteAccount: () -> Unit,
 ) {
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -287,20 +311,20 @@ private fun SettingsSection(
             Text(
                 "CONFIGURAÇÕES",
                 modifier = Modifier.padding(16.dp, 12.dp, 16.dp, 8.dp),
-                color = GranaXPColors.Gray400,
+                color = GranaXPColors.Gray500,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 1.sp
             )
             SettingsItem(Icons.Default.Edit, GranaXPColors.EditIconBg, GranaXPColors.Primary, "Alterar nome", "Edite como seu nome aparece no app", GranaXPColors.Gray800, onClick = onEditName)
             HorizontalDivider(color = GranaXPColors.Gray100, modifier = Modifier.padding(horizontal = 16.dp))
-            SettingsItem(Icons.Default.Shield, GranaXPColors.PrivacyIconBg, GranaXPColors.Yellow500, "Privacidade & Segurança", "Gerencie suas preferências", GranaXPColors.Gray800) { }
+            SettingsItem(Icons.Default.Shield, GranaXPColors.PrivacyIconBg, GranaXPColors.Yellow500, "Privacidade & Segurança", "Ainda não disponível", GranaXPColors.Gray800, enabled = false) { }
             HorizontalDivider(color = GranaXPColors.Gray100, modifier = Modifier.padding(horizontal = 16.dp))
             SettingsItem(Icons.AutoMirrored.Filled.Logout, GranaXPColors.Red50, GranaXPColors.Red500, "Sair da conta", "Encerre a sessão atual", GranaXPColors.Red500, onClick = onLogout)
             HorizontalDivider(color = GranaXPColors.Gray100, modifier = Modifier.padding(horizontal = 16.dp))
             SettingsItem(Icons.Default.DeleteForever, GranaXPColors.Red50, GranaXPColors.Red500,
-                "Excluir conta", "Indisponível nesta versão Spark", GranaXPColors.Red500,
-                onClick = {}, enabled = false)
+                "Excluir conta", "Apague sua conta e todos os seus dados", GranaXPColors.Red500,
+                onClick = onDeleteAccount)
         }
     }
 }
@@ -333,14 +357,16 @@ private fun SettingsItem(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, color = titleColor, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            Text(subtitle, color = GranaXPColors.Gray400, fontSize = 12.sp)
+            Text(subtitle, color = GranaXPColors.Gray500, fontSize = 12.sp)
         }
-        Icon(
-            Icons.Default.ChevronRight,
-            contentDescription = null,
-            tint = GranaXPColors.Gray300,
-            modifier = Modifier.size(14.dp)
-        )
+        if (enabled) {
+            Icon(
+                Icons.Default.ChevronRight,
+                contentDescription = null,
+                tint = GranaXPColors.Gray300,
+                modifier = Modifier.size(14.dp)
+            )
+        }
     }
 }
 
@@ -482,7 +508,7 @@ private fun AchievementCard(
                 item.achievement.description,
                 fontSize = 10.sp,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                color = GranaXPColors.Gray400,
+                color = GranaXPColors.Gray500,
                 maxLines = 2
             )
             if (unlocked) {
@@ -490,7 +516,7 @@ private fun AchievementCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Bolt, contentDescription = null, tint = GranaXPColors.Yellow400, modifier = Modifier.size(8.dp))
                     Spacer(Modifier.width(2.dp))
-                    Text("Desbloqueada", fontSize = 9.sp, color = GranaXPColors.Yellow500, fontWeight = FontWeight.SemiBold)
+                    Text("Desbloqueada", fontSize = 11.sp, color = GranaXPColors.Orange700, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -503,6 +529,7 @@ private fun AchievementCard(
 private fun EditNameDialog(
     currentName: String,
     isSaving: Boolean,
+    errorMessage: String?,
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -517,6 +544,8 @@ private fun EditNameDialog(
             singleLine = true,
             label = { Text("Nome") },
             modifier = Modifier.fillMaxWidth(),
+            isError = errorMessage != null,
+            supportingText = errorMessage?.let { { Text(it) } },
             colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = GranaXPColors.Primary)
         )
 
@@ -548,51 +577,45 @@ private fun EditNameDialog(
     }
 }
 
-
 @Composable
-private fun DeleteAccountSheet(
-    onConfirm: () -> Unit,
+private fun DeleteAccountDialog(
+    isDeleting: Boolean,
+    errorMessage: String?,
+    onConfirm: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    AppModalBottomSheet(onDismiss = onDismiss) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Box(
-                modifier = Modifier.size(48.dp).clip(CircleShape).background(GranaXPColors.Red50),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Default.DeleteForever, contentDescription = null, tint = GranaXPColors.Red500, modifier = Modifier.size(22.dp))
+    var password by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = { if (!isDeleting) onDismiss() },
+        title = { Text("Excluir sua conta?") },
+        text = {
+            Column {
+                Text("Suas transações, metas, gastos planejados, lembretes e progresso serão apagados para sempre. Essa ação não pode ser desfeita.")
+                Spacer(Modifier.height(16.dp))
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("Digite sua senha") },
+                    enabled = !isDeleting,
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    isError = errorMessage != null,
+                    supportingText = errorMessage?.let { { Text(it) } },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
-            Spacer(Modifier.height(12.dp))
-            Text("Excluir conta?", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = GranaXPColors.Gray900)
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Esta ação é irreversível. Todos os seus dados serão apagados permanentemente.",
-                fontSize = 14.sp,
-                color = GranaXPColors.Gray500,
-                textAlign = TextAlign.Center
-            )
-            Spacer(Modifier.height(24.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(
-                    onClick = onDismiss,
-                    modifier = Modifier.weight(1f).height(44.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = GranaXPColors.Gray100),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text("Cancelar", color = GranaXPColors.Gray700, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                }
-                Button(
-                    onClick = onConfirm,
-                    modifier = Modifier.weight(1f).height(44.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = GranaXPColors.Red500),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text("Excluir", color = GranaXPColors.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(password) },
+                enabled = !isDeleting && password.isNotEmpty(),
+                colors = ButtonDefaults.textButtonColors(contentColor = GranaXPColors.Red600)
+            ) { Text(if (isDeleting) "Excluindo..." else "Excluir conta") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !isDeleting) { Text("Cancelar") }
         }
-    }
+    )
 }

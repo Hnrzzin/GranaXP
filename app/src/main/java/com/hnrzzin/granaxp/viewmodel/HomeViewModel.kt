@@ -15,6 +15,8 @@ import kotlinx.coroutines.launch
 import com.hnrzzin.granaxp.ui.theme.components.TransactionUIData
 import java.text.SimpleDateFormat
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 
 sealed class HomeUiState {
     object Loading : HomeUiState()
@@ -31,6 +33,13 @@ sealed class HomeUiState {
     data class Error(val message: String) : HomeUiState()
 }
 
+/** O elogio só vale para quem tem sobra de pelo menos um centavo. */
+internal fun insightText(income: Double, expense: Double): String = when {
+    income - expense >= 0.01 -> "Excelente! Você está poupando bem. Considere aprender sobre investimentos."
+    income == 0.0 && expense == 0.0 -> "Registre sua primeira receita para acompanhar seu saldo por aqui."
+    else -> "Suas despesas já consumiram suas receitas. Considere aprender a organizar seu orçamento."
+}
+
 class HomeViewModel(private val userId: String) : ViewModel() {
 
     private val userRepository = UserRepository(userId)
@@ -39,14 +48,13 @@ class HomeViewModel(private val userId: String) : ViewModel() {
 
     private val _uiState = MutableStateFlow<HomeUiState>(HomeUiState.Loading)
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
+    private var refreshJob: Job? = null
 
-    init {
-        fetchDashboardData()
-    }
-
+    /** Chamado pela tela a cada retomada, para o saldo refletir o que mudou nas outras abas. */
     fun fetchDashboardData() {
-        viewModelScope.launch {
-            _uiState.value = HomeUiState.Loading
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
+            if (_uiState.value !is HomeUiState.Success) _uiState.value = HomeUiState.Loading
             try {
                 val user = userRepository.getDisplayUser() ?: throw Exception("Usuário não encontrado.")
 
@@ -80,6 +88,8 @@ class HomeViewModel(private val userId: String) : ViewModel() {
                     pendingRemindersCount = pendingRemindersCount,
                     recentTransactions = recentTransactionsList
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.value = HomeUiState.Error("Erro ao carregar o painel: ${e.message}")
             }

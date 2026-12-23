@@ -3,7 +3,10 @@ package com.hnrzzin.granaxp.navigation
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -24,6 +27,9 @@ import com.hnrzzin.granaxp.viewmodel.AppViewModelFactory
 import com.hnrzzin.granaxp.viewmodel.AuthUiState
 import com.hnrzzin.granaxp.viewmodel.AuthViewModel
 import com.hnrzzin.granaxp.ui.theme.screens.LearnScreen
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 
 sealed class Screen(val route: String) {
     object Login : Screen("login")
@@ -36,36 +42,51 @@ sealed class Screen(val route: String) {
     object Learn : Screen("learn")
 }
 
+private val authRoutes = setOf(Screen.Login.route, Screen.Register.route)
+
 @Composable
 fun AppNavigation() {
     val navController = rememberNavController()
     val authViewModel: AuthViewModel = viewModel()
     val authUiState by authViewModel.uiState.collectAsStateWithLifecycle()
+    val signupNotice by authViewModel.signupNotice.collectAsStateWithLifecycle()
 
 
-    // Gate: enquanto o estado inicial não for resolvido, não desenha nem Login nem Home.
-    // Isso elimina o flash, pois o primeiro frame nunca chega a compor LoginScreen
-    // para um usuário que já está autenticado.
-    when (authUiState) {
-        is AuthUiState.Idle, is AuthUiState.Loading -> {
-            // Splash mínimo — pode ser um Box vazio com o background do app,
-            // ou um CircularProgressIndicator centralizado, a seu critério visual.
-            SplashLoading()
-            return
+    // Espera só a primeira verificação de sessão, o que evita piscar o Login para quem já
+    // entrou. Depois disso as telas ficam montadas, e um erro não apaga o que foi digitado.
+    var startDestination by remember { mutableStateOf<String?>(null) }
+    if (startDestination == null) {
+        startDestination = when (authUiState) {
+            is AuthUiState.Idle, is AuthUiState.Loading -> null
+            is AuthUiState.Authenticated -> Screen.Home.route
+            else -> Screen.Login.route
         }
-        else -> Unit
+    }
+    val start = startDestination ?: run {
+        SplashLoading()
+        return
+    }
+
+    // As abas não se empilham: Voltar sempre retorna ao Início.
+    val navigateToTab: (String) -> Unit = { route ->
+        navController.navigate(route) {
+            popUpTo(Screen.Home.route)
+            launchSingleTop = true
+        }
     }
 
     LaunchedEffect(authUiState) {
         when (authUiState) {
             is AuthUiState.Authenticated -> {
-                navController.navigate(Screen.Home.route) {
-                    popUpTo(navController.graph.id) { inclusive = true }
-                    launchSingleTop = true
+                if (navController.currentDestination?.route in authRoutes) {
+                    navController.navigate(Screen.Home.route) {
+                        popUpTo(navController.graph.id) { inclusive = true }
+                        launchSingleTop = true
+                    }
                 }
             }
-            is AuthUiState.Unauthenticated -> {
-                if (navController.currentDestination?.route != Screen.Login.route) {
+            is AuthUiState.Unauthenticated, is AuthUiState.Error -> {
+                if (navController.currentDestination?.route !in authRoutes) {
                     navController.navigate(Screen.Login.route) {
                         popUpTo(navController.graph.id) { inclusive = true }
                         launchSingleTop = true
@@ -78,13 +99,20 @@ fun AppNavigation() {
     }
 
 
+    signupNotice?.let { notice ->
+        AlertDialog(
+            onDismissRequest = authViewModel::dismissSignupNotice,
+            title = { Text("Confirme seu e-mail") },
+            text = { Text(notice) },
+            confirmButton = {
+                TextButton(onClick = authViewModel::dismissSignupNotice) { Text("Entendi") }
+            }
+        )
+    }
+
     NavHost(
         navController = navController,
-        startDestination = if (authUiState is AuthUiState.Authenticated) {
-            Screen.Home.route
-        } else {
-            Screen.Login.route
-        }
+        startDestination = start
     ){
 
         // --- Rotas de Autenticação ---
@@ -128,13 +156,13 @@ fun AppNavigation() {
                 dailyMissionViewModel = viewModel(factory = factory),
 
                 onNavigateToTransactions = {
-                    navController.navigate(Screen.TransactionList.route)
+                    navigateToTab(Screen.TransactionList.route)
                 },
                 onNavigateToLearn = {
-                    navController.navigate(Screen.Learn.route)
+                    navigateToTab(Screen.Learn.route)
                 },
                 onNavigateToProfile = {
-                    navController.navigate(Screen.Profile.route)
+                    navigateToTab(Screen.Profile.route)
                 }
             )
         }
@@ -157,15 +185,13 @@ fun AppNavigation() {
 
                 // Mapeia as novas ações de navegação da tela
                 onNavigateToHome = {
-                    navController.navigate(Screen.Home.route) {
-                        popUpTo(Screen.Home.route) { inclusive = true }
-                    }
+                    navigateToTab(Screen.Home.route)
                 },
                 onNavigateToLearn = {
-                    navController.navigate(Screen.Learn.route)
+                    navigateToTab(Screen.Learn.route)
                 },
                 onNavigateToProfile = {
-                    navController.navigate(Screen.Profile.route)
+                    navigateToTab(Screen.Profile.route)
                 },
 
             )
@@ -179,15 +205,13 @@ fun AppNavigation() {
                 userViewModel = viewModel(factory = factory),
                 achievementViewModel = viewModel(factory = factory),
                 onNavigateToHome = {
-                    navController.navigate(Screen.Home.route) {
-                        popUpTo(Screen.Home.route) { inclusive = true }
-                    }
+                    navigateToTab(Screen.Home.route)
                 },
                 onNavigateToTransactions = {
-                    navController.navigate(Screen.TransactionList.route)
+                    navigateToTab(Screen.TransactionList.route)
                 },
                 onNavigateToLearn = {
-                    navController.navigate(Screen.Learn.route)
+                    navigateToTab(Screen.Learn.route)
                 },
                 onLogout = { authViewModel.logout() },
                 onAccountDeleted = { authViewModel.logout() }
@@ -205,15 +229,13 @@ fun AppNavigation() {
                 dailyMissionViewModel = viewModel(factory = factory),
                 userViewModel = viewModel(factory = factory),
                 onNavigateToHome = {
-                    navController.navigate(Screen.Home.route) {
-                        popUpTo(Screen.Home.route) { inclusive = true }
-                    }
+                    navigateToTab(Screen.Home.route)
                 },
                 onNavigateToTransactions = {
-                    navController.navigate(Screen.TransactionList.route)
+                    navigateToTab(Screen.TransactionList.route)
                 },
                 onNavigateToProfile = {
-                    navController.navigate(Screen.Profile.route)
+                    navigateToTab(Screen.Profile.route)
                 }
 
             )

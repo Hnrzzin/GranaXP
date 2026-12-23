@@ -28,6 +28,10 @@ import com.hnrzzin.granaxp.viewmodel.BudgetActionState
 import com.hnrzzin.granaxp.viewmodel.BudgetAutomationWarning
 import com.hnrzzin.granaxp.viewmodel.BudgetUiState
 import com.hnrzzin.granaxp.viewmodel.BudgetViewModel
+import com.hnrzzin.granaxp.utils.amountToRawDigits
+import com.hnrzzin.granaxp.utils.filterAmountDigits
+import com.hnrzzin.granaxp.utils.formatCurrency
+import com.hnrzzin.granaxp.ui.theme.components.RetryableError
 
 @Composable
 fun BudgetContent(viewModel: BudgetViewModel) {
@@ -41,9 +45,7 @@ fun BudgetContent(viewModel: BudgetViewModel) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         }
         is BudgetUiState.Error -> {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(state.message, color = GranaXPColors.Error)
-            }
+            RetryableError(state.message, onRetry = viewModel::fetchBudgets)
         }
         is BudgetUiState.Success -> {
             val fixedTotal = state.budgets.filter { it.type == BudgetPlanType.FIXO }.sumOf { it.limitAmount }
@@ -51,7 +53,7 @@ fun BudgetContent(viewModel: BudgetViewModel) {
 
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 96.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
@@ -84,7 +86,7 @@ fun BudgetContent(viewModel: BudgetViewModel) {
                                 state.budgets.forEach { budget ->
                                     BudgetRow(
                                         budget = budget,
-                                        onEdit = { budgetToEdit = budget },
+                                        onEdit = { viewModel.resetActionState(); budgetToEdit = budget },
                                         onDelete = { budgetToDelete = budget }
                                     )
                                     HorizontalDivider()
@@ -153,7 +155,7 @@ private fun BudgetSummaryCard(label: String, value: Double, color: androidx.comp
     ) {
         Column(Modifier.padding(14.dp)) {
             Text(label, color = color, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-            Text("R$ %.2f".format(value), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text(formatCurrency(value), fontWeight = FontWeight.Bold, fontSize = 18.sp)
         }
     }
 }
@@ -165,12 +167,12 @@ private fun BudgetRow(
     onDelete: () -> Unit
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(12.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, top = 4.dp, end = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Text(budget.category, modifier = Modifier.weight(1f))
-        Text("R$ %.2f".format(budget.limitAmount))
+        Text(formatCurrency(budget.limitAmount))
         Spacer(Modifier.width(8.dp))
         Surface(
             shape = MaterialTheme.shapes.extraSmall,
@@ -183,10 +185,10 @@ private fun BudgetRow(
                 fontSize = 10.sp
             )
         }
-        IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
+        IconButton(onClick = onEdit, modifier = Modifier.size(width = 40.dp, height = 48.dp)) {
             Icon(Icons.Default.Edit, contentDescription = "Editar", tint = GranaXPColors.Gray500, modifier = Modifier.size(16.dp))
         }
-        IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
+        IconButton(onClick = onDelete, modifier = Modifier.size(width = 40.dp, height = 48.dp)) {
             Icon(Icons.Default.Delete, contentDescription = "Deletar", tint = GranaXPColors.Red600, modifier = Modifier.size(16.dp))
         }
     }
@@ -204,7 +206,7 @@ fun AddBudgetSheet(
     var description by remember { mutableStateOf(budgetToEdit?.category ?: "") }
     var amount by remember {
         mutableStateOf(
-            budgetToEdit?.limitAmount?.let { (it * 100).toLong().toString() } ?: ""
+            budgetToEdit?.limitAmount?.let(::amountToRawDigits) ?: ""
         )
     }
     var dueDayRaw by remember {
@@ -294,7 +296,7 @@ fun AddBudgetSheet(
 
         OutlinedTextField(
             value = amount,
-            onValueChange = { input -> amount = input.filter { it.isDigit() } },
+            onValueChange = { input -> amount = filterAmountDigits(input) },
             label = { Text("Valor Estimado (R$)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             visualTransformation = CurrencyVisualTransformation(),

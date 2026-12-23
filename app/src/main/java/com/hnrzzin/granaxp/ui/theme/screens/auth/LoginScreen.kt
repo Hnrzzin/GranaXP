@@ -1,6 +1,5 @@
 package com.hnrzzin.granaxp.ui.theme.screens.auth
 
-import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,6 +25,8 @@ import com.hnrzzin.granaxp.viewmodel.AuthViewModel
 import com.hnrzzin.granaxp.ui.theme.LocalGranaXPColors
 import com.hnrzzin.granaxp.ui.theme.GranaXPTheme
 import com.hnrzzin.granaxp.ui.theme.GranaXPColorScheme
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 
 
 @Composable
@@ -34,11 +35,6 @@ fun LoginScreen(
     onNavigateToRegister: () -> Unit,
     viewModel: AuthViewModel = viewModel()
 ) {
-    Log.d(
-        "TraceLogin",
-        "LoginScreen usando VM ${viewModel.hashCode()}"
-    )
-
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -68,6 +64,8 @@ fun LoginScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 24.dp, vertical = 32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -100,7 +98,8 @@ fun LoginScreen(
                         IconButton(onClick = { passwordVisible = !passwordVisible }) {
                             Icon(
                                 if (passwordVisible) Icons.Default.VisibilityOff
-                                else Icons.Default.Visibility, null
+                                else Icons.Default.Visibility,
+                                if (passwordVisible) "Ocultar senha" else "Mostrar senha"
                             )
                         }
                     },
@@ -112,7 +111,24 @@ fun LoginScreen(
                     singleLine = true
                 )
 
-                Spacer(Modifier.height(24.dp))
+                TextButton(
+                    onClick = { viewModel.requestPasswordReset(email) },
+                    enabled = uiState !is AuthUiState.Loading,
+                    modifier = Modifier.align(Alignment.End)
+                ) {
+                    Text("Esqueci minha senha", color = GranaXPTheme.colors.primary)
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                if (uiState is AuthUiState.PasswordResetRequested) {
+                    Text(
+                        text = "Se houver uma conta com este e-mail, você receberá um link para criar uma nova senha. Confira também o spam.",
+                        fontSize = 14.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(bottom = 12.dp)
+                    )
+                }
 
                 if (uiState is AuthUiState.Error) {
                     Text(

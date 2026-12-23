@@ -15,9 +15,9 @@ class LessonRepository(private val userId: String) {
     private val lessonsCollection = db.collection("lessons")
     private val progressCollection = db.collection("users").document(userId).collection("lessonProgress")
 
-    suspend fun getLessons(): List<LessonModel> {
-        // Only a server response can confirm that the catalog is really empty.
-        val result = lessonsCollection.orderBy("order").get(Source.SERVER).await()
+    // Only a server response can confirm that the catalog is really empty.
+    suspend fun getLessons(source: Source = Source.SERVER): List<LessonModel> {
+        val result = lessonsCollection.orderBy("order").get(source).await()
         return result.mapNotNull { it.toObject(LessonModel::class.java) }
             .sortedWith(compareBy<LessonModel> { it.order }.thenBy { it.id })
     }

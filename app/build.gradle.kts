@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -6,6 +8,9 @@ plugins {
 
 val useFirebaseEmulators = providers.gradleProperty("useFirebaseEmulators")
     .orNull?.toBooleanStrict() ?: false
+
+// Fora do Git. Sem este arquivo, a versão de publicação sai sem assinatura.
+val keystoreFile = rootProject.file("keystore.properties")
 
 android {
     namespace = "com.hnrzzin.granaxp"
@@ -23,7 +28,26 @@ android {
         manifestPlaceholders["firebaseEmulatorCleartext"] = false
     }
 
+    if (keystoreFile.exists()) {
+        val keystore = Properties().apply { keystoreFile.inputStream().use { load(it) } }
+        fun value(name: String) = requireNotNull(keystore.getProperty(name)) {
+            "Falta $name em keystore.properties"
+        }
+        signingConfigs.create("release") {
+            storeFile = rootProject.file(value("storeFile"))
+            storePassword = value("storePassword")
+            keyAlias = value("keyAlias")
+            keyPassword = value("keyPassword")
+        }
+    }
+
     buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.findByName("release")
+        }
         debug {
             buildConfigField("boolean", "USE_FIREBASE_EMULATORS", useFirebaseEmulators.toString())
             manifestPlaceholders["firebaseInitProviderEnabled"] = !useFirebaseEmulators
@@ -50,7 +74,6 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("debug")
 dependencies {
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.foundation)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))
@@ -61,19 +84,18 @@ dependencies {
     implementation(libs.androidx.compose.icons.extended)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
 
     // Firebase configurado corretamente via Catálogo e gerenciado pelo BoM
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.auth)
     implementation(libs.firebase.firestore)
-    implementation(libs.firebase.database)
 
     // Imagens dos blocos CHART_ANALYSIS
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
 
     // Outros
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.4")
     implementation("androidx.credentials:credentials:1.3.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")

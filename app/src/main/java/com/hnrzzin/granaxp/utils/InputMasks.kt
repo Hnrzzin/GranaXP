@@ -6,6 +6,7 @@ import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import java.text.NumberFormat
 import java.util.Locale
+import kotlin.math.roundToLong
 
 /**
  * Formata dígitos crus como moeda brasileira (R$ 0,00) enquanto o usuário digita.
@@ -61,6 +62,19 @@ class DateVisualTransformation : VisualTransformation {
         return TransformedText(AnnotatedString(formatted), offsetMapping)
     }
 }
+
+// 14 dígitos = R$ 999.999.999.999,99, dentro do limite aceito pelas Firestore Rules.
+private const val MAX_AMOUNT_DIGITS = 14
+
+/** Mantém só os dígitos de um campo de valor, sem passar do limite aceito. */
+fun filterAmountDigits(input: String): String =
+    input.filter { it.isDigit() }.take(MAX_AMOUNT_DIGITS)
+
+/** Inverso de [rawDigitsToAmount]. Arredonda porque 19.99 * 100 em Double é 1998.99… */
+fun amountToRawDigits(amount: Double): String = (amount * 100).roundToLong().toString()
+
+fun formatCurrency(value: Double): String =
+    NumberFormat.getCurrencyInstance(Locale.forLanguageTag("pt-BR")).format(value)
 
 /** Converte os dígitos crus do campo de valor (ex: "150050") para Double (1500.50). */
 fun rawDigitsToAmount(raw: String): Double {
