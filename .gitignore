@@ -23,3 +23,12 @@ firestore-tests/firestore-schema-analysis.local.md
 /keystore.properties
 *.jks
 *.keystore
+
+# Relatórios internos: ficam só no computador (o repositório é público).
+/ia/
+# Guarda o número de série do celular usado no Android Studio.
+/.idea/deploymentTargetSelector.xml
+.kotlin/
+# Chaves de administrador do Firebase.
+*adminsdk*.json
+serviceAccount*.json
