@@ -289,6 +289,28 @@ describe("dados privados da V1", () => {
     await assertFails(deleteDoc(doc(userDb(USER_A), `users/${USER_A}`)));
   });
 
+  test("dono apaga a própria conta só logo depois de confirmar a senha", async () => {
+    const seconds = (minutesAgo) => Math.floor(Date.now() / 1000) - minutesAgo * 60;
+    const signedIn = (uid, minutesAgo) => testEnv.authenticatedContext(uid, {
+      email: `${uid}@example.com`, auth_time: seconds(minutesAgo),
+    }).firestore();
+    const paths = [
+      `users/${USER_A}`,
+      `users/${USER_A}/lessonProgress/lesson-1`,
+      `users/${USER_A}/achievementProgress/achievement-1`,
+      `users/${USER_A}/dailyMissionProgress/2026-10-01`,
+      `users/${USER_A}/learningStats/streak`,
+      "achievementProgress/legacy-a",
+    ];
+    for (const path of paths) await seed(path, {userId: USER_A});
+    for (const path of paths) {
+      await assertFails(deleteDoc(doc(signedIn(USER_A, 6), path)));
+      await assertFails(deleteDoc(doc(signedIn(USER_B, 0), path)));
+      await assertFails(deleteDoc(doc(testEnv.unauthenticatedContext().firestore(), path)));
+    }
+    for (const path of paths) await assertSucceeds(deleteDoc(doc(signedIn(USER_A, 0), path)));
+  });
+
   test("mantém compatibilidade com campos booleanos legados da V1", async () => {
     await seed(`users/${USER_A}/transactions/transaction-1`, {
       title: "Salário",
@@ -667,6 +689,31 @@ describe("validação e negação por padrão", () => {
       date: Timestamp.now(),
       automatic: false,
     }));
+  });
+
+  test("recusa transação nova de valor zero sem travar as automáticas nem as antigas", async () => {
+    const db = userDb(USER_A);
+    const path = `users/${USER_A}/transactions`;
+    const zero = {
+      title: "Zero",
+      category: "Teste",
+      amount: 0,
+      type: "DESPESA",
+      date: Timestamp.now(),
+      automatic: false,
+    };
+
+    await assertFails(setDoc(doc(db, `${path}/manual`), zero));
+    const { automatic, ...legacy } = zero;
+    await assertFails(setDoc(doc(db, `${path}/legacy`), { ...legacy, isAutomatic: false }));
+    await assertSucceeds(setDoc(doc(db, `${path}/cent`), { ...zero, amount: 0.01 }));
+    // Lembrete ou gasto fixo de R$ 0,00 já cadastrado ainda precisa ser concluído.
+    await assertSucceeds(setDoc(doc(db, `${path}/automatic`), { ...zero, automatic: true }));
+
+    await seed(`${path}/old`, zero);
+    const old = doc(db, `${path}/old`);
+    await assertSucceeds(updateDoc(old, { title: "Renomeada" }));
+    await assertSucceeds(deleteDoc(old));
   });
 
   test("rejeita update bypass com campo arbitrário", async () => {

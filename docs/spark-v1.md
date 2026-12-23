@@ -12,11 +12,11 @@
 | `createGoal` | Criar meta; `GoalRepository` | A | Escrita direta do dono com esquema validado; recompensa sempre zero. |
 | `updateGoalProgress` | Atualizar meta; `GoalRepository` | B | Escrita direta do dono. Valores financeiros são autodeclarados e não autorizam 200 XP. |
 | `updateGoalDetails` | Editar meta; `GoalRepository` | A | Escrita direta do dono, sem prêmio. |
-| `deleteAccount` | Exclusão de conta; `AuthRepository`/Perfil | D | Desativada na V1 local. O SDK permite apagar o próprio usuário Auth após autenticação recente, mas isso não apaga automaticamente suas subcoleções Firestore. Não executar exclusão parcial. |
+| `deleteAccount` | Exclusão de conta; `AuthRepository`/Perfil | A | O app confirma a senha, apaga todos os dados do dono no Firestore e só então o usuário Auth. As Rules aceitam a exclusão por 5 minutos após a senha. |
 | `openDailyMission` | Carregar missão/modal; `DailyMissionRepository` | B | Consulta direta do catálogo/progresso; streak derivado dos dias concluídos. Data e seleção vêm do dispositivo, sem autoridade de servidor. |
 | `submitDailyMissionAnswer` | Responder missão; `DailyMissionRepository` | B | Gabarito público validado localmente; criação única do progresso diário, sem XP nem concessão canônica de streak/conquista. |
 
-Classes: A = operação cliente com validação suficiente para o efeito preservado; B = experiência preservada com garantia conscientemente reduzida; D = efeito sensível indisponível sem backend de confiança. Nenhuma dessas callables é usada no fluxo normal do APK.
+Classes: A = operação cliente com validação suficiente para o efeito preservado; B = experiência preservada com garantia conscientemente reduzida; D = efeito sensível indisponível sem backend de confiança (nenhuma no momento). Nenhuma dessas callables é usada no fluxo normal do APK.
 
 ## Catálogo, aprendizado e gamificação
 
@@ -36,6 +36,6 @@ Missão Diária escolhe a definição do dia no catálogo de sete itens usando a
 
 - Rules negam escrita cliente em `modules`, `lessons`, `blocks`, `dailyMissions`, `learningCatalogControl`, `achievements`, XP persistido, streak canônico, progresso canônico de conquistas, recibos e autorizações de metas. Dados privados são lidos/escritos só pelo UID do caminho quando a coleção permite escrita.
 - Firestore Rules não protegem contra Admin SDK/IAM indevido; publicação e alteração do catálogo exigem operador confiável e autorização independente. O publicador atual só aplica em `demo-granaxp` nos loopbacks dedicados `127.0.0.1:18080` (ensaio Android) e `127.0.0.1:28080` (testes de integração); não possui executor de produção.
-- Exclusão de conta completa está desativada no Perfil. Não orientar o usuário a apagar apenas Firebase Auth: isso deixaria dados Firestore órfãos e acessíveis ao administrador. Antes de publicar, decidir e implementar um processo de exclusão/retensão coerente com a política aplicável.
+- Exclusão de conta fica no Perfil e depende destas Rules: publique as Rules antes do APK. Com Rules antigas o pedido é recusado e nada é apagado. Não orientar o usuário a apagar apenas Firebase Auth: isso deixaria dados Firestore órfãos. Uma coleção privada nova precisa entrar em `AuthRepository.privateCollections` e nas Rules.
 - Release não deve selecionar emulador. O opt-in `-PuseFirebaseEmulators=true` é exclusivo de debug; emulador local requer somente Auth e Firestore, com ADB reverse 9099/8080. Nenhum emulador local prova estado do Firebase real.
 - A publicação futura exige revisão deste contrato, snapshot atual do projeto real, publicação coordenada de Rules e catálogo, verificação do APK normal e autorização explícita. E6.9C não concede essa autorização.

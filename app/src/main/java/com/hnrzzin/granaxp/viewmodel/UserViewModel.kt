@@ -2,6 +2,7 @@ package com.hnrzzin.granaxp.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.hnrzzin.granaxp.model.UserModel
 import com.hnrzzin.granaxp.repositories.AuthRepository
 import com.hnrzzin.granaxp.repositories.UserRepository
@@ -81,15 +82,16 @@ class UserViewModel(private val userId: String) : ViewModel() {
         authRepository.logout()
     }
 
-    /** A edição Spark não promete exclusão parcial de Auth sem limpar dados aninhados. */
-    fun deleteAccount() {
+    fun deleteAccount(password: String) {
         viewModelScope.launch {
             _actionState.value = UserActionState.Loading
             try {
-                authRepository.deleteAccount()
+                authRepository.deleteAccount(password)
                 _actionState.value = UserActionState.AccountDeleted
+            } catch (e: FirebaseAuthInvalidCredentialsException) {
+                _actionState.value = UserActionState.Error("Senha incorreta.")
             } catch (e: Exception) {
-                _actionState.value = UserActionState.Error("Falha ao excluir conta: ${e.message}")
+                _actionState.value = UserActionState.Error(authErrorMessage(e))
             }
         }
     }

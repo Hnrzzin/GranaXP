@@ -4,20 +4,16 @@ import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FirebaseFirestore
 import com.hnrzzin.granaxp.model.ReminderModel
 import kotlinx.coroutines.tasks.await
+import com.hnrzzin.granaxp.model.TransactionModel
+import com.hnrzzin.granaxp.model.TransactionType
 
 class ReminderRepository(private val userId: String) {
     private val db = FirebaseFirestore.getInstance()
     private val collection = db.collection("users").document(userId).collection("reminders")
+    private val transactionsCollection = db.collection("users").document(userId).collection("transactions")
 
-    suspend fun getReminders(): List<ReminderModel> {
-        return try {
-            val result = collection.get().await()
-            result.mapNotNull { it.toObject(ReminderModel::class.java) }
-        } catch (e: Exception) {
-            println("Falha ao buscar lembretes: $e")
-            emptyList()
-        }
-    }
+    suspend fun getReminders(): List<ReminderModel> = collection.get().await()
+        .mapNotNull { it.toObject(ReminderModel::class.java) }
 
     suspend fun createReminder(
         title: String,
@@ -33,36 +29,49 @@ class ReminderRepository(private val userId: String) {
             date = date,
             time = time
         )
-        try {
-            collection.add(reminder).await()
-        } catch (e: Exception) {
-            println("Falha ao criar lembrete: $e")
-        }
+        requireTextLimits(title)
+        collection.add(reminder).awaitOrQueue()
     }
 
     suspend fun updateReminder(reminder: ReminderModel) {
         if (reminder.id.isEmpty()) return
-        val updates = mapOf(
-            "title" to reminder.title,
-            "description" to reminder.description,
-            "amount" to reminder.amount,      // ✅ novo
-            "date" to reminder.date,
-            "time" to reminder.time,
-            "isCompleted" to reminder.isCompleted
-        )
-        try {
-            collection.document(reminder.id).update(updates).await()
-        } catch (e: Exception) {
-            println("Falha ao atualizar lembrete: $e")
-        }
+        collection.document(reminder.id).update(reminder.toFields()).await()
     }
+
+    /** Lança a despesa e conclui o lembrete na mesma transação; repetir a chamada não duplica. */
+    suspend fun completeReminder(reminderId: String) {
+        val reminderRef = collection.document(reminderId)
+        db.runTransaction { transaction ->
+            val reminder = checkNotNull(transaction.get(reminderRef).toObject(ReminderModel::class.java)) {
+                "Lembrete não encontrado."
+            }
+            if (!reminder.isCompleted) {
+                transaction.set(
+                    transactionsCollection.document(),
+                    TransactionModel(
+                        title = reminder.title,
+                        category = reminder.title,
+                        amount = reminder.amount,
+                        type = TransactionType.DESPESA,
+                        isAutomatic = true,
+                    ),
+                )
+                transaction.update(reminderRef, reminder.copy(isCompleted = true).toFields())
+            }
+        }.await()
+    }
+
+    private fun ReminderModel.toFields(): Map<String, Any> = mapOf(
+        "title" to title,
+        "description" to description,
+        "amount" to amount,
+        "date" to date,
+        "time" to time,
+        "isCompleted" to isCompleted,
+    )
 
     suspend fun deleteReminder(reminder: ReminderModel) {
         if (reminder.id.isEmpty()) return
-        try {
-            collection.document(reminder.id).delete().await()
-        } catch (e: Exception) {
-            println("Falha ao deletar lembrete: $e")
-        }
+        collection.document(reminder.id).delete().await()
     }
 }

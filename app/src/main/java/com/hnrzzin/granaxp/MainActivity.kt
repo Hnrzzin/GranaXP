@@ -1,7 +1,6 @@
 package com.hnrzzin.granaxp
 
 import android.os.Bundle
-import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,11 +16,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)  // ✅ adicionar antes do setContent
         setContent {
-            Log.d("TraceMain", "MainActivity ${hashCode()}")
-            Log.d("TraceMain", "setContent")
 
             GranaXPThemeColors {
-                Log.d("TraceMain", "Theme")
 
                 Surface(
                     modifier = Modifier.fillMaxSize(),

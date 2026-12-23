@@ -8,7 +8,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -18,7 +17,9 @@ import com.hnrzzin.granaxp.viewmodel.HomeUiState
 import com.hnrzzin.granaxp.viewmodel.HomeViewModel
 import com.hnrzzin.granaxp.viewmodel.DailyMissionViewModel
 import com.hnrzzin.granaxp.viewmodel.headerStreak
+import com.hnrzzin.granaxp.viewmodel.insightText
 import com.hnrzzin.granaxp.ui.theme.components.AppBottomNavigationBar
+import com.hnrzzin.granaxp.ui.theme.components.RetryableError
 
 @Composable
 fun HomeScreen(
@@ -32,7 +33,10 @@ fun HomeScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val dailyMissionState by dailyMissionViewModel.uiState.collectAsStateWithLifecycle()
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { dailyMissionViewModel.refresh() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        viewModel.fetchDashboardData()
+        dailyMissionViewModel.refresh()
+    }
 
     when (val state = uiState) {
         is HomeUiState.Loading -> {
@@ -42,14 +46,7 @@ fun HomeScreen(
         }
 
         is HomeUiState.Error -> {
-            Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    text = state.message,
-                    color = MaterialTheme.colorScheme.error,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(16.dp)
-                )
-            }
+            RetryableError(state.message, onRetry = viewModel::fetchDashboardData, modifier = modifier)
         }
 
         is HomeUiState.Success -> {
@@ -67,7 +64,7 @@ fun HomeScreen(
                 bottomBar = {
                     AppBottomNavigationBar(
                         selectedTab = AppTab.HOME,
-                        onNavigateToHome = onNavigateToLearn,
+                        onNavigateToHome = { /* já está aqui */ },
                         onNavigateToTransactions = onNavigateToTransactions,
                         onNavigateToLearn = onNavigateToLearn,
                         onNavigateToProfile = onNavigateToProfile
@@ -91,11 +88,11 @@ fun HomeScreen(
                         )
                     }
 
-                    // 2. Insight Inteligente (Mantido estático conforme restrição)
+                    // 2. Insight Inteligente
                     item {
                         InsightCard(
                             title = "Insight Inteligente",
-                            description = "Excelente! Você está poupando bem. Considere aprender sobre investimentos.",
+                            description = insightText(state.totalIncome, state.totalExpense),
                             actionText = "Aprender mais sobre isso >",
                             onLearnMoreClick = onNavigateToLearn
                         )

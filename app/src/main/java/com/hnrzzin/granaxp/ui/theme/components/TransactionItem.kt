@@ -10,6 +10,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.hnrzzin.granaxp.model.TransactionType // Importação corrigida para a camada Model
+import com.hnrzzin.granaxp.utils.formatCurrency
 
 @Composable
 fun TransactionItem(
@@ -28,8 +29,8 @@ fun TransactionItem(
         MaterialTheme.colorScheme.error // Vermelho/Erro
     }
 
-    val amountPrefix = if (transactionType == TransactionType.RECEITA) "+ R$" else "- R$"
-    val formattedAmount = String.format("%.2f", amount)
+    val amountPrefix = if (transactionType == TransactionType.RECEITA) "+" else "-"
+    val formattedAmount = formatCurrency(amount)
 
     Row(
         modifier = modifier

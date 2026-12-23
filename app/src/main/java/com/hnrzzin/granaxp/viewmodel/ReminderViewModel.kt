@@ -2,11 +2,8 @@ package com.hnrzzin.granaxp.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.google.firebase.Timestamp
 import com.hnrzzin.granaxp.model.ReminderModel
-import com.hnrzzin.granaxp.model.TransactionType
 import com.hnrzzin.granaxp.repositories.ReminderRepository
-import com.hnrzzin.granaxp.repositories.TransactionRepository
 import com.hnrzzin.granaxp.utils.DateUtils
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,7 +28,6 @@ sealed class ReminderActionState {
 class ReminderViewModel(private val userId: String) : ViewModel() {
 
     private val repository = ReminderRepository(userId)
-    private val transactionRepository = TransactionRepository(userId)
 
     // CORRIGIDO: Agora usa corretamente o ReminderUiState para a listagem
     private val _uiState = MutableStateFlow<ReminderUiState>(ReminderUiState.Loading)
@@ -40,12 +36,17 @@ class ReminderViewModel(private val userId: String) : ViewModel() {
     private val _actionState = MutableStateFlow<ReminderActionState>(ReminderActionState.Idle)
     val actionState: StateFlow<ReminderActionState> = _actionState.asStateFlow()
 
+    /** Sobe a cada despesa lançada aqui, para o histórico se atualizar. */
+    private val _postedExpenses = MutableStateFlow(0)
+    val postedExpenses: StateFlow<Int> = _postedExpenses.asStateFlow()
+
     init {
         fetchReminders()
     }
 
     fun resetActionState() {
-        _actionState.value = ReminderActionState.Idle
+        // Um envio em andamento não pode ser esquecido: reabrir o formulário permitiria repeti-lo.
+        if (_actionState.value !is ReminderActionState.Loading) _actionState.value = ReminderActionState.Idle
     }
 
     fun fetchReminders() {
@@ -67,6 +68,7 @@ class ReminderViewModel(private val userId: String) : ViewModel() {
         dateRaw: String,
         time: String
     ) {
+        if (_actionState.value is ReminderActionState.Loading) return
         viewModelScope.launch {
             _actionState.value = ReminderActionState.Loading
 
@@ -96,22 +98,12 @@ class ReminderViewModel(private val userId: String) : ViewModel() {
         if (reminder.isCompleted) return
 
         viewModelScope.launch {
-            _actionState.value = ReminderActionState.Loading
             try {
-                transactionRepository.createTransaction(
-                    title = reminder.title,
-                    amount = reminder.amount,
-                    type = TransactionType.DESPESA, // Ajustado para bater com seu enum padrão
-                    category = reminder.title,
-                    isAutomatic = true
-                )
-
-                val updatedReminder = reminder.copy(isCompleted = true)
-                repository.updateReminder(updatedReminder)
+                repository.completeReminder(reminder.id)
+                _postedExpenses.value++
                 fetchReminders()
-                _actionState.value = ReminderActionState.Success
             } catch (e: Exception) {
-                _actionState.value = ReminderActionState.Error("Falha ao concluir lembrete: ${e.message}")
+                _uiState.value = ReminderUiState.Error("Falha ao concluir lembrete: ${e.message}")
             }
         }
     }

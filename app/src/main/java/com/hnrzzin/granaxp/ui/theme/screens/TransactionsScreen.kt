@@ -50,6 +50,10 @@ import com.hnrzzin.granaxp.utils.CurrencyVisualTransformation
 import com.hnrzzin.granaxp.utils.rawDigitsToAmount
 import com.hnrzzin.granaxp.viewmodel.*
 import kotlinx.coroutines.launch
+import com.hnrzzin.granaxp.utils.amountToRawDigits
+import com.hnrzzin.granaxp.utils.filterAmountDigits
+import com.hnrzzin.granaxp.utils.formatCurrency
+import com.hnrzzin.granaxp.ui.theme.components.RetryableError
 
 enum class FinanceTab(val label: String) {
     HISTORICO("Histórico"), PLANILHA("Planilha"), METAS("Metas"), LEMBRETES("Lembretes")
@@ -73,6 +77,12 @@ fun TransactionsScreen(
     val userUiState by userViewModel.uiState.collectAsStateWithLifecycle()
     val dailyMissionState by dailyMissionViewModel.uiState.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { dailyMissionViewModel.refresh() }
+
+    val budgetExpenses by budgetViewModel.postedExpenses.collectAsStateWithLifecycle()
+    val reminderExpenses by reminderViewModel.postedExpenses.collectAsStateWithLifecycle()
+    LaunchedEffect(budgetExpenses, reminderExpenses) {
+        if (budgetExpenses + reminderExpenses > 0) transactionViewModel.fetchTransactions()
+    }
 
     var showAddTransactionSheet by remember { mutableStateOf(false) }
     var showAddBudgetDialog by remember { mutableStateOf(false) }
@@ -112,11 +122,12 @@ fun TransactionsScreen(
             )
         },
         floatingActionButton = {
+            // Sem limpar o estado, o sucesso ou o erro anterior fecharia ou sujaria o novo formulário.
             val (fabColor, fabAction, fabText) = when (selectedTab) {
-                FinanceTab.HISTORICO -> Triple(GranaXPColors.Primary, { showAddTransactionSheet = true }, "Nova transação")
-                FinanceTab.PLANILHA -> Triple(GranaXPColors.Blue600, { showAddBudgetDialog = true }, "Novo gasto")
-                FinanceTab.METAS -> Triple(GranaXPColors.Purple600, { showAddGoalDialog = true }, "Nova meta")
-                FinanceTab.LEMBRETES -> Triple(GranaXPColors.Rose600, { showAddReminderDialog = true }, "Novo lembrete")
+                FinanceTab.HISTORICO -> Triple(GranaXPColors.Primary, { transactionViewModel.resetSaveState(); showAddTransactionSheet = true }, "Nova transação")
+                FinanceTab.PLANILHA -> Triple(GranaXPColors.Blue600, { budgetViewModel.resetActionState(); showAddBudgetDialog = true }, "Novo gasto")
+                FinanceTab.METAS -> Triple(GranaXPColors.Purple600, { goalViewModel.resetActionState(); showAddGoalDialog = true }, "Nova meta")
+                FinanceTab.LEMBRETES -> Triple(GranaXPColors.Rose600, { reminderViewModel.resetActionState(); showAddReminderDialog = true }, "Novo lembrete")
             }
 
             val shouldShow = selectedTab != FinanceTab.HISTORICO || fabVisible
@@ -224,6 +235,7 @@ private fun TransactionHistoryContent(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var transactionToEdit by remember { mutableStateOf<TransactionModel?>(null) }
+    var transactionToDelete by remember { mutableStateOf<TransactionModel?>(null) }
 
     when (val state = uiState) {
         is TransactionUiState.Loading -> {
@@ -232,15 +244,15 @@ private fun TransactionHistoryContent(
             }
         }
         is TransactionUiState.Error -> {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(state.message, color = GranaXPColors.Error, modifier = Modifier.padding(16.dp))
-            }
+            RetryableError(state.message, onRetry = viewModel::fetchTransactions)
         }
         is TransactionUiState.Success -> {
             if (state.transactions.isEmpty()) {
                 EmptyStateCard("Nenhuma transação registrada", Modifier.padding(16.dp))
             } else {
-                val grouped = state.transactions.groupBy { formatDateLabel(it.date) }
+                val grouped = remember(state.transactions) {
+                    state.transactions.sortedByDescending { it.date }.groupBy { formatDateLabel(it.date) }
+                }
 
                 LazyColumn(
                     state = listState,
@@ -263,8 +275,8 @@ private fun TransactionHistoryContent(
                         items(transactions, key = { it.id }) { transaction ->
                             TransactionListItem(
                                 transaction = transaction,
-                                onEdit = { transactionToEdit = transaction },
-                                onDelete = { viewModel.deleteTransaction(transaction) }
+                                onEdit = { viewModel.resetSaveState(); transactionToEdit = transaction },
+                                onDelete = { transactionToDelete = transaction }
                             )
                         }
                     }
@@ -280,6 +292,25 @@ private fun TransactionHistoryContent(
             onDismiss = { transactionToEdit = null }
         )
     }
+
+    transactionToDelete?.let { transaction ->
+        AlertDialog(
+            onDismissRequest = { transactionToDelete = null },
+            title = { Text("Excluir transação?") },
+            text = { Text("Tem certeza que deseja excluir \"${transaction.title}\"? Essa ação não pode ser desfeita.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteTransaction(transaction)
+                    transactionToDelete = null
+                }) {
+                    Text("Excluir", color = GranaXPColors.Red600)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { transactionToDelete = null }) { Text("Cancelar") }
+            }
+        )
+    }
 }
 
 // Ajuste conforme o campo real de data em TransactionModel (assumindo com.google.firebase.Timestamp)
@@ -288,6 +319,7 @@ private fun formatDateLabel(timestamp: com.google.firebase.Timestamp): String {
     val today = java.util.Calendar.getInstance()
     val cal = java.util.Calendar.getInstance().apply { time = date }
 
+    val isThisYear = today.get(java.util.Calendar.YEAR) == cal.get(java.util.Calendar.YEAR)
     val isToday = today.get(java.util.Calendar.DAY_OF_YEAR) == cal.get(java.util.Calendar.DAY_OF_YEAR) &&
             today.get(java.util.Calendar.YEAR) == cal.get(java.util.Calendar.YEAR)
 
@@ -299,7 +331,7 @@ private fun formatDateLabel(timestamp: com.google.firebase.Timestamp): String {
         isToday -> "Hoje"
         isYesterday -> "Ontem"
         else -> {
-            val sdf = java.text.SimpleDateFormat("d 'de' MMMM", java.util.Locale("pt", "BR"))
+            val sdf = java.text.SimpleDateFormat(if (isThisYear) "d 'de' MMMM" else "d 'de' MMMM 'de' yyyy", java.util.Locale("pt", "BR"))
             sdf.format(date)
         }
     }
@@ -319,7 +351,7 @@ fun TransactionListItem(
         border = BorderStroke(1.dp, GranaXPColors.Gray100)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 12.dp, end = 4.dp, bottom = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -349,15 +381,15 @@ fun TransactionListItem(
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "${if (transaction.type == TransactionType.RECEITA) "+" else "-"} R$ %.2f".format(transaction.amount),
+                    "${if (transaction.type == TransactionType.RECEITA) "+" else "-"} ${formatCurrency(transaction.amount)}",
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = if (transaction.type == TransactionType.RECEITA) GranaXPColors.Emerald600 else GranaXPColors.Gray800
                 )
-                IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
+                IconButton(onClick = onEdit, modifier = Modifier.size(width = 40.dp, height = 48.dp)) {
                     Icon(Icons.Default.Edit, contentDescription = "Editar", tint = GranaXPColors.Gray500, modifier = Modifier.size(16.dp))
                 }
-                IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
+                IconButton(onClick = onDelete, modifier = Modifier.size(width = 40.dp, height = 48.dp)) {
                     Icon(Icons.Default.Delete, contentDescription = "Deletar", tint = GranaXPColors.Red600, modifier = Modifier.size(16.dp))
                 }
             }
@@ -386,7 +418,7 @@ fun EditTransactionSheet(
     onDismiss: () -> Unit
 ) {
     val saveState by viewModel.saveState.collectAsState()
-    var amount by remember { mutableStateOf((transaction.amount * 100).toLong().toString()) }
+    var amount by remember { mutableStateOf(amountToRawDigits(transaction.amount)) }
     var title by remember { mutableStateOf(transaction.title) }
     var category by remember { mutableStateOf(transaction.category) }
 
@@ -416,7 +448,7 @@ fun EditTransactionSheet(
 
         OutlinedTextField(
             value = amount,
-            onValueChange = { input -> amount = input.filter { it.isDigit() } },
+            onValueChange = { input -> amount = filterAmountDigits(input) },
             label = { Text("Valor (R$)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             visualTransformation = CurrencyVisualTransformation(),
@@ -505,7 +537,7 @@ fun AddTransactionSheet(
 
         OutlinedTextField(
             value = amount,
-            onValueChange = { input -> amount = input.filter { it.isDigit() } },
+            onValueChange = { input -> amount = filterAmountDigits(input) },
             label = { Text("Valor (R$)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             visualTransformation = CurrencyVisualTransformation(),
@@ -553,7 +585,7 @@ fun AddTransactionSheet(
                     category = category
                 )
             },
-            enabled = saveState !is TransactionSaveState.Saving && amount.isNotBlank() && title.isNotBlank(),
+            enabled = saveState !is TransactionSaveState.Saving && rawDigitsToAmount(amount) > 0 && title.isNotBlank(),
             modifier = Modifier.fillMaxWidth().height(52.dp),
             colors = ButtonDefaults.buttonColors(containerColor = typeColor),
             shape = RoundedCornerShape(8.dp)

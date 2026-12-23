@@ -1,5 +1,6 @@
 package com.hnrzzin.granaxp.viewmodel
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -28,6 +29,7 @@ class LessonViewModel(private val userId: String) : ViewModel() {
 
     private var fetchLessonsJob: Job? = null
     private var loadLessonBlocksJob: Job? = null
+    private var completeLessonJob: Job? = null
 
     init {
         fetchLessons()
@@ -42,11 +44,35 @@ class LessonViewModel(private val userId: String) : ViewModel() {
                 val allLessons = repository.getLessons()
                 val progressList = repository.getLessonProgress()
 
-                _uiState.value = buildLearningContent(
+                val content = buildLearningContent(
                     modules = modules,
                     allLessons = allLessons,
                     progressList = progressList,
                 )
+                val orphans = allLessons.size - content.lessons.size
+                if (orphans > 0) Log.w("LessonViewModel", "$orphans lições apontam para módulos inexistentes.")
+                _uiState.value = content
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.value = LessonUiState.Error("Falha ao carregar a trilha: ${e.message}")
+            }
+        }
+    }
+
+    /** Depois de uma ação do usuário só o progresso muda; o catálogo não é relido nem a tela pisca. */
+    private fun refreshProgress() {
+        if (_uiState.value !is LessonUiState.Success) {
+            fetchLessons()
+            return
+        }
+        fetchLessonsJob?.cancel()
+        fetchLessonsJob = viewModelScope.launch {
+            try {
+                val progressList = repository.getLessonProgress()
+                (_uiState.value as? LessonUiState.Success)?.let {
+                    _uiState.value = it.withProgress(progressList)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -73,7 +99,7 @@ class LessonViewModel(private val userId: String) : ViewModel() {
                         blocks = opened.blocks,
                         completedActivityIds = opened.completedActivityIds,
                     )
-                    fetchLessons()
+                    refreshProgress()
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -148,7 +174,7 @@ class LessonViewModel(private val userId: String) : ViewModel() {
                     message = result.feedback,
                     confirmedCompletedIds = if (result.correct) result.completedActivityIds else null,
                 )
-                if (result.correct) fetchLessons()
+                if (result.correct) refreshProgress()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -187,6 +213,7 @@ class LessonViewModel(private val userId: String) : ViewModel() {
 
     /** Conclusão educacional Spark; o XP exibido não é autoridade financeira. */
     fun completeLesson(lessonWithProgress: LessonWithProgress) {
+        if (completeLessonJob?.isActive == true) return
         val content = _contentUiState.value as? LessonContentUiState.Success
         if (content?.lessonId != lessonWithProgress.lesson.id || !content.canComplete) {
             _completionEvent.value = LessonCompletionEvent.Error(
@@ -195,17 +222,17 @@ class LessonViewModel(private val userId: String) : ViewModel() {
             return
         }
 
-        viewModelScope.launch {
+        completeLessonJob = viewModelScope.launch {
             try {
                 val result = repository.completeLesson(lessonWithProgress.lesson.id)
-
-
-                fetchLessons()
+                refreshProgress()
 
                 _completionEvent.value = LessonCompletionEvent.Completed(
                     xpEarned = result.xpEarned,
                     leveledUp = result.leveledUp,
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _completionEvent.value = LessonCompletionEvent.Error("Falha ao completar lição: ${e.message}")
             }

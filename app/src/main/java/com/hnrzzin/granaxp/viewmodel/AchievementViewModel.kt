@@ -82,10 +82,6 @@ class AchievementViewModel(private val userId: String) : ViewModel() {
     val uiState: StateFlow<AchievementUiState> = _uiState.asStateFlow()
     private var refreshJob: Job? = null
 
-    init {
-        fetchAchievements()
-    }
-
     fun fetchAchievements() {
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch {

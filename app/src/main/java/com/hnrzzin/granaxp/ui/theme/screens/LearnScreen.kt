@@ -99,6 +99,10 @@ import com.hnrzzin.granaxp.viewmodel.LessonWithProgress
 import com.hnrzzin.granaxp.viewmodel.ModuleWithLessons
 import com.hnrzzin.granaxp.viewmodel.UserUiState
 import com.hnrzzin.granaxp.viewmodel.UserViewModel
+import com.hnrzzin.granaxp.ui.theme.components.RetryableError
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import com.hnrzzin.granaxp.ui.theme.components.DarkStatusBarIcons
 
 private data class LessonSelection(
     val lesson: LessonWithProgress,
@@ -160,6 +164,7 @@ fun LearnScreen(
     } else {
         LearningTrail(
             uiState = uiState,
+            onRetry = viewModel::fetchLessons,
             dailyMissionState = dailyMissionState,
             userUiState = userUiState,
             selectedModuleId = selectedModuleId,
@@ -190,6 +195,17 @@ fun LearnScreen(
         )
     }
 
+    (completionEvent as? LessonCompletionEvent.Error)?.let { failure ->
+        AlertDialog(
+            onDismissRequest = viewModel::resetCompletionEvent,
+            title = { Text("Lição não concluída") },
+            text = { Text(failure.message) },
+            confirmButton = {
+                TextButton(onClick = viewModel::resetCompletionEvent) { Text("OK") }
+            },
+        )
+    }
+
     LaunchedEffect(completionEvent) {
         if (completionEvent is LessonCompletionEvent.Completed) {
             selection = null
@@ -209,6 +225,7 @@ fun LearnScreen(
 @Composable
 private fun LearningTrail(
     uiState: LessonUiState,
+    onRetry: () -> Unit,
     dailyMissionState: DailyMissionUiState,
     userUiState: UserUiState,
     selectedModuleId: String?,
@@ -244,7 +261,7 @@ private fun LearningTrail(
     ) { paddingValues ->
         when (uiState) {
             is LessonUiState.Loading -> LoadingState(paddingValues)
-            is LessonUiState.Error -> ErrorState(uiState.message, paddingValues)
+            is LessonUiState.Error -> RetryableError(uiState.message, onRetry, Modifier.padding(paddingValues))
             is LessonUiState.Success -> LearningContent(
                 state = uiState,
                 dailyMissionState = dailyMissionState,
@@ -269,18 +286,6 @@ private fun LoadingState(paddingValues: PaddingValues) {
         contentAlignment = Alignment.Center,
     ) {
         CircularProgressIndicator()
-    }
-}
-
-@Composable
-private fun ErrorState(message: String, paddingValues: PaddingValues) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(paddingValues),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(message, color = GranaXPColors.Error)
     }
 }
 
@@ -400,6 +405,7 @@ private fun LearnHeaderCard(state: LessonUiState.Success) {
                     modifier = Modifier.weight(1f).height(8.dp).clip(CircleShape),
                     color = GranaXPColors.Yellow300,
                     trackColor = GranaXPColors.PrimaryDark,
+                    drawStopIndicator = {},
                 )
             }
         }
@@ -442,13 +448,13 @@ private fun ModuleCatalogCard(module: ModuleWithLessons, onClick: () -> Unit) {
                 Text("${module.completedLessons}/${module.totalLessons} lições",
                     fontSize = 11.sp, color = GranaXPColors.Gray500)
                 Text("★ ${module.lessons.sumOf { it.lesson.xpReward }} XP",
-                    fontSize = 11.sp, color = Color(0xFFD38700), fontWeight = FontWeight.SemiBold)
+                    fontSize = 11.sp, color = GranaXPColors.Orange700, fontWeight = FontWeight.SemiBold)
             }
             Spacer(Modifier.height(6.dp))
             LinearProgressIndicator(progress = { module.progress },
                 modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
                 color = if (investments) GranaXPColors.Indigo700 else GranaXPColors.Primary,
-                trackColor = GranaXPColors.Gray100)
+                trackColor = GranaXPColors.Gray100, drawStopIndicator = {})
         }
     }
 }
@@ -506,6 +512,7 @@ private fun ModuleSection(
                     .clip(CircleShape),
                 color = GranaXPColors.Primary,
                 trackColor = GranaXPColors.Gray200,
+                drawStopIndicator = {},
             )
 
             if (module.lessons.isEmpty()) {
@@ -629,6 +636,7 @@ internal fun LessonContentPage(
     onAnswerSelected: (blockId: String, answerId: String) -> Unit,
     onSubmitAnswer: (blockId: String) -> Unit,
 ) {
+    DarkStatusBarIcons()
     val lesson = lessonWithProgress.lesson
     val alreadyCompleted = lessonWithProgress.isCompleted
     val content = (contentUiState as? LessonContentUiState.Success)

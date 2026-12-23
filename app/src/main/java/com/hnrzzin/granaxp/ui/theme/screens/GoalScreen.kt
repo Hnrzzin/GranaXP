@@ -35,6 +35,10 @@ import com.hnrzzin.granaxp.viewmodel.GoalViewModel
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.UUID
+import com.hnrzzin.granaxp.utils.amountToRawDigits
+import com.hnrzzin.granaxp.utils.filterAmountDigits
+import com.hnrzzin.granaxp.utils.formatCurrency
+import com.hnrzzin.granaxp.ui.theme.components.RetryableError
 
 // ==========================================
 // 1. TELA PRINCIPAL DE VISUALIZAÇÃO DE METAS
@@ -87,9 +91,7 @@ fun GoalContent(viewModel: GoalViewModel) {
             }
         }
         is GoalUiState.Error -> {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(state.message, color = GranaXPColors.Error, modifier = Modifier.padding(16.dp))
-            }
+            RetryableError(state.message, onRetry = viewModel::fetchGoals)
         }
         is GoalUiState.Success -> {
             if (state.goals.isEmpty()) {
@@ -99,15 +101,15 @@ fun GoalContent(viewModel: GoalViewModel) {
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 16.dp),
+                    contentPadding = PaddingValues(top = 16.dp, bottom = 96.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(state.goals) { goal ->
+                    items(state.goals, key = { it.id }) { goal ->
                         GoalCard(
                             goal = goal,
                             progress = viewModel.calculateProgress(goal),
-                            onAddValueClick = { goalToUpdate = goal },
-                            onEditClick = { goalToEdit = goal },
+                            onAddValueClick = { viewModel.resetActionState(); goalToUpdate = goal },
+                            onEditClick = { viewModel.resetActionState(); goalToEdit = goal },
                             onDeleteClick = { goalToDelete = goal }
                         )
                     }
@@ -221,7 +223,7 @@ fun AddGoalSheet(
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = targetAmount,
-                onValueChange = { input -> targetAmount = input.filter { it.isDigit() } },
+                onValueChange = { input -> targetAmount = filterAmountDigits(input) },
                 label = { Text("Alvo (R$)") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 visualTransformation = com.hnrzzin.granaxp.utils.CurrencyVisualTransformation(),
@@ -230,7 +232,7 @@ fun AddGoalSheet(
             )
             OutlinedTextField(
                 value = currentAmount,
-                onValueChange = { input -> currentAmount = input.filter { it.isDigit() } },
+                onValueChange = { input -> currentAmount = filterAmountDigits(input) },
                 label = { Text("Já Guardado (R$)") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 visualTransformation = com.hnrzzin.granaxp.utils.CurrencyVisualTransformation(),
@@ -354,7 +356,7 @@ private fun GoalCard(
                 Column(Modifier.weight(1f)) {
                     Text(goal.title, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Text(
-                        "Meta: R$ %.2f · ${if (goal.deadline.name == "CURTO") "Curto Prazo" else "Longo Prazo"}".format(goal.targetAmount),
+                        "Meta: ${formatCurrency(goal.targetAmount)} · ${if (goal.deadline.name == "CURTO") "Curto Prazo" else "Longo Prazo"}",
                         fontSize = 12.sp,
                         color = GranaXPColors.Gray600
                     )
@@ -372,7 +374,7 @@ private fun GoalCard(
             }
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("R$ %.2f guardados".format(goal.currentAmount), fontSize = 12.sp)
+                Text("${formatCurrency(goal.currentAmount)} guardados", fontSize = 12.sp)
                 Text("${(progress * 100).toInt()}%", fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.height(4.dp))
@@ -380,7 +382,8 @@ private fun GoalCard(
                 progress = { progress },
                 modifier = Modifier.fillMaxWidth().height(6.dp),
                 color = GranaXPColors.Secondary,
-                trackColor = GranaXPColors.Gray200
+                trackColor = GranaXPColors.Gray200,
+                drawStopIndicator = {}
             )
             Spacer(Modifier.height(12.dp))
             Row(
@@ -388,14 +391,14 @@ private fun GoalCard(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onEditClick, modifier = Modifier.size(32.dp)) {
+                IconButton(onClick = onEditClick, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Default.Edit, contentDescription = "Editar", tint = GranaXPColors.Gray500, modifier = Modifier.size(16.dp))
                 }
-                IconButton(onClick = onDeleteClick, modifier = Modifier.size(32.dp)) {
+                IconButton(onClick = onDeleteClick, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Default.Delete, contentDescription = "Deletar", tint = GranaXPColors.Red600, modifier = Modifier.size(16.dp))
                 }
                 Spacer(Modifier.width(4.dp))
-                IconButton(onClick = onAddValueClick, modifier = Modifier.size(32.dp)) {
+                IconButton(onClick = onAddValueClick, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Default.Add, contentDescription = "Adicionar valor", tint = GranaXPColors.Secondary, modifier = Modifier.size(18.dp))
                 }
             }
@@ -425,9 +428,10 @@ fun AddValueToGoalSheet(
         Spacer(Modifier.height(12.dp))
         OutlinedTextField(
             value = amount,
-            onValueChange = { amount = it },
+            onValueChange = { amount = filterAmountDigits(it) },
             label = { Text("Valor (R$)") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            visualTransformation = com.hnrzzin.granaxp.utils.CurrencyVisualTransformation(),
             modifier = Modifier.fillMaxWidth(),
             colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = GranaXPColors.Purple500)
         )
@@ -458,8 +462,8 @@ fun AddValueToGoalSheet(
         }
         Spacer(Modifier.height(20.dp))
         Button(
-            onClick = { onConfirm(amount.toDoubleOrNull() ?: 0.0, alreadyDeclared) },
-            enabled = alreadyDeclared && !isSaving,
+            onClick = { onConfirm(com.hnrzzin.granaxp.utils.rawDigitsToAmount(amount), alreadyDeclared) },
+            enabled = alreadyDeclared && amount.isNotBlank() && !isSaving,
             modifier = Modifier.fillMaxWidth().height(48.dp),
             colors = ButtonDefaults.buttonColors(containerColor = GranaXPColors.Purple600),
             shape = RoundedCornerShape(8.dp)
@@ -488,7 +492,7 @@ fun EditGoalSheet(
 ) {
     val actionState by viewModel.actionState.collectAsStateWithLifecycle()
     var title by remember { mutableStateOf(goal.title) }
-    var targetAmount by remember { mutableStateOf((goal.targetAmount * 100).toLong().toString()) }
+    var targetAmount by remember { mutableStateOf(amountToRawDigits(goal.targetAmount)) }
     var deadlineType by remember { mutableStateOf(goal.deadline) }
 
     com.hnrzzin.granaxp.ui.theme.components.AppModalBottomSheet(onDismiss = onDismiss) {
@@ -527,7 +531,7 @@ fun EditGoalSheet(
 
         OutlinedTextField(
             value = targetAmount,
-            onValueChange = { input -> targetAmount = input.filter { it.isDigit() } },
+            onValueChange = { input -> targetAmount = filterAmountDigits(input) },
             label = { Text("Valor Alvo (R$)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             visualTransformation = com.hnrzzin.granaxp.utils.CurrencyVisualTransformation(),
@@ -552,7 +556,7 @@ fun EditGoalSheet(
 
         Spacer(Modifier.height(4.dp))
         Text(
-            "O valor já guardado (R$ %.2f) só muda ao declarar receitas na meta.".format(goal.currentAmount),
+            "O valor já guardado (${formatCurrency(goal.currentAmount)}) só muda ao declarar receitas na meta.",
             fontSize = 11.sp,
             color = GranaXPColors.Gray500
         )

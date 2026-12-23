@@ -9,21 +9,8 @@ class TransactionRepository(private val userId: String) {
     private val db = FirebaseFirestore.getInstance()
     private val collection = db.collection("users").document(userId).collection("transactions")
 
-    private suspend fun readTransactions(): List<TransactionModel> {
-        val result = collection.get().await()
-        return result.mapNotNull { it.toObject(TransactionModel::class.java) }
-    }
-
-    suspend fun getTransactionCountForAchievement(): Int = readTransactions().size
-
-    suspend fun getTransactions(): List<TransactionModel> {
-        return try {
-            readTransactions()
-        } catch (e: Exception) {
-            println("Falha ao buscar transações: $e")
-            emptyList()
-        }
-    }
+    suspend fun getTransactions(): List<TransactionModel> = collection.get().await()
+        .mapNotNull { it.toObject(TransactionModel::class.java) }
 
     /**
      * Regra de negócio crítica #1 — verifica direto no Firestore se já existe
@@ -31,17 +18,14 @@ class TransactionRepository(private val userId: String) {
      * usada como guarda autoritativa antes de permitir uma DESPESA.
      */
     suspend fun hasAnyIncome(): Boolean {
-        return try {
-            val result = collection
-                .whereEqualTo("type", TransactionType.RECEITA.name)
-                .limit(1)
-                .get()
-                .await()
-            !result.isEmpty
-        } catch (e: Exception) {
-            println("Falha ao verificar histórico de receitas: $e")
-            false // em caso de falha na checagem, bloqueia por segurança
-        }
+        val result = collection
+            .whereEqualTo("type", TransactionType.RECEITA.name)
+            .limit(1)
+            .get()
+            .await()
+        // Sem conexão e sem cópia no aparelho, vazio não prova que falta receita.
+        check(!result.isEmpty || !result.metadata.isFromCache) { "sem conexão para conferir suas receitas." }
+        return !result.isEmpty
     }
 
     suspend fun createTransaction(
@@ -58,11 +42,8 @@ class TransactionRepository(private val userId: String) {
             category = category,
             isAutomatic = isAutomatic
         )
-        try {
-            collection.add(transaction).await()
-        } catch (e: Exception) {
-            println("Falha ao criar transação: $e")
-        }
+        requireTextLimits(title, category)
+        collection.add(transaction).awaitOrQueue()
     }
 
     suspend fun updateTransaction(transaction: TransactionModel) {
@@ -71,22 +52,14 @@ class TransactionRepository(private val userId: String) {
             "title" to transaction.title,
             "amount" to transaction.amount,
             "category" to transaction.category,
-            "type" to transaction.type.name,
-            "isAutomatic" to transaction.isAutomatic
+            "type" to transaction.type.name
         )
-        try {
-            collection.document(transaction.id).update(updates).await()
-        } catch (e: Exception) {
-            println("Falha ao atualizar transação: $e")
-        }
+        requireTextLimits(transaction.title, transaction.category)
+        collection.document(transaction.id).update(updates).awaitOrQueue()
     }
 
     suspend fun deleteTransaction(transaction: TransactionModel) {
         if (transaction.id.isEmpty()) return
-        try {
-            collection.document(transaction.id).delete().await()
-        } catch (e: Exception) {
-            println("Falha ao deletar transação: $e")
-        }
+        collection.document(transaction.id).delete().await()
     }
 }

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import com.google.firebase.Timestamp
 import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 
 object DateUtils {
@@ -36,18 +37,21 @@ object DateUtils {
             null
         } ?: return DateValidationResult.InvalidFormat
 
-        val today = Calendar.getInstance().apply {
+        return if (isTodayOrLater(parsedDate)) {
+            DateValidationResult.Valid(Timestamp(parsedDate))
+        } else {
+            DateValidationResult.PastDate
+        }
+    }
+
+    fun isTodayOrLater(date: Date, now: Calendar = Calendar.getInstance()): Boolean {
+        val startOfToday = (now.clone() as Calendar).apply {
             set(Calendar.HOUR_OF_DAY, 0)
             set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
         }.time
-
-        return if (parsedDate.before(today)) {
-            DateValidationResult.PastDate
-        } else {
-            DateValidationResult.Valid(Timestamp(parsedDate))
-        }
+        return !date.before(startOfToday)
     }
 
     /** Parse simples sem validação de passado — mantido para compatibilidade com chamadas existentes. */

@@ -39,6 +39,10 @@ import com.hnrzzin.granaxp.viewmodel.ReminderUiState
 import com.hnrzzin.granaxp.viewmodel.ReminderViewModel
 import java.text.SimpleDateFormat
 import java.util.Locale
+import com.hnrzzin.granaxp.utils.filterAmountDigits
+import com.hnrzzin.granaxp.utils.formatCurrency
+import com.hnrzzin.granaxp.ui.theme.components.RetryableError
+import com.hnrzzin.granaxp.utils.DateUtils
 
 @Composable
 fun ReminderContent(viewModel: ReminderViewModel) {
@@ -53,9 +57,7 @@ fun ReminderContent(viewModel: ReminderViewModel) {
             }
         }
         is ReminderUiState.Error -> {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(state.message, color = GranaXPColors.Error, modifier = Modifier.padding(16.dp))
-            }
+            RetryableError(state.message, onRetry = viewModel::fetchReminders)
         }
         is ReminderUiState.Success -> {
             if (state.reminders.isEmpty()) {
@@ -63,6 +65,9 @@ fun ReminderContent(viewModel: ReminderViewModel) {
                     Text("Nenhum lembrete cadastrado", color = GranaXPColors.Gray500)
                 }
             } else {
+                val reminders = remember(state.reminders) {
+                    state.reminders.sortedWith(compareBy({ it.isCompleted }, { it.date }))
+                }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().background(GranaXPColors.Background),
                     contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 96.dp),
@@ -71,7 +76,7 @@ fun ReminderContent(viewModel: ReminderViewModel) {
                     item {
                         Text("Próximos Vencimentos", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = GranaXPColors.Gray500)
                     }
-                    items(state.reminders, key = { it.id }) { reminder ->
+                    items(reminders, key = { it.id }) { reminder ->
                         ReminderCard(
                             reminder = reminder,
                             onToggleCompleted = { viewModel.markAsCompleted(reminder) },
@@ -123,7 +128,7 @@ private fun ReminderCard(
             .alpha(if (reminder.isCompleted) 0.6f else 1f)
             .background(bg, RoundedCornerShape(12.dp))
             .border(BorderStroke(1.dp, border), RoundedCornerShape(12.dp))
-            .padding(12.dp),
+            .padding(horizontal = 4.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         AnimatedContent(
@@ -133,15 +138,14 @@ private fun ReminderCard(
             },
             label = "reminderCheckAnim"
         ) { completed ->
-            IconButton(onClick = onToggleCompleted, enabled = !completed, modifier = Modifier.size(24.dp)) {
+            IconButton(onClick = onToggleCompleted, enabled = !completed, modifier = Modifier.size(width = 40.dp, height = 48.dp)) {
                 Icon(
                     if (completed) Icons.Default.CheckCircle else Icons.Default.Circle,
-                    contentDescription = null,
+                    contentDescription = if (completed) "Pagamento concluído" else "Marcar como pago",
                     tint = if (completed) GranaXPColors.Emerald500 else GranaXPColors.Gray300
                 )
             }
         }
-        Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 reminder.title,
@@ -168,12 +172,12 @@ private fun ReminderCard(
             }
         }
         Text(
-            "R$ %.2f".format(reminder.amount),
+            formatCurrency(reminder.amount),
             fontWeight = FontWeight.Bold,
             fontSize = 13.sp,
-            color = if (reminder.isCompleted) GranaXPColors.Gray400 else GranaXPColors.Gray800
+            color = if (reminder.isCompleted) GranaXPColors.Gray500 else GranaXPColors.Gray800
         )
-        IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
+        IconButton(onClick = onDelete, modifier = Modifier.size(width = 40.dp, height = 48.dp)) {
             Icon(Icons.Default.Delete, contentDescription = "Deletar", tint = GranaXPColors.Red600, modifier = Modifier.size(15.dp))
         }
     }
@@ -214,7 +218,7 @@ fun AddReminderDialog(
 
         OutlinedTextField(
             value = amount,
-            onValueChange = { input -> amount = input.filter { it.isDigit() } },
+            onValueChange = { input -> amount = filterAmountDigits(input) },
             label = { Text("Valor (R$)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             visualTransformation = CurrencyVisualTransformation(),
@@ -273,9 +277,8 @@ fun AddReminderDialog(
     }
 }
 
-private fun isDateOverdue(timestamp: Timestamp): Boolean {
-    return timestamp.toDate().before(java.util.Date())
-}
+// O vencimento é gravado às 00:00; só está vencido depois que o dia termina.
+private fun isDateOverdue(timestamp: Timestamp): Boolean = !DateUtils.isTodayOrLater(timestamp.toDate())
 
 private fun formatDay(timestamp: Timestamp): String {
     val sdf = SimpleDateFormat("dd 'de' MMM", Locale("pt", "BR"))

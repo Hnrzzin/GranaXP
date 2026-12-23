@@ -39,7 +39,7 @@ class TransactionViewModel(private val userId: String) : ViewModel() {
 
     fun fetchTransactions() {
         viewModelScope.launch {
-            _uiState.value = TransactionUiState.Loading
+            if (_uiState.value !is TransactionUiState.Success) _uiState.value = TransactionUiState.Loading
             try {
                 val transactions = repository.getTransactions()
                 _uiState.value = TransactionUiState.Success(transactions)
@@ -56,27 +56,23 @@ class TransactionViewModel(private val userId: String) : ViewModel() {
         category: String,
         isAutomatic: Boolean = false
     ) {
+        if (_saveState.value is TransactionSaveState.Saving) return
         viewModelScope.launch {
             _saveState.value = TransactionSaveState.Saving
 
-            // Regra de negócio crítica #1 — DESPESA exige histórico de RECEITA prévio.
-            // Guarda automática (isAutomatic=true, gastos fixos) não passa por essa checagem
-            // porque já pressupõe orçamento configurado pelo próprio usuário.
-            if (type == TransactionType.DESPESA && !isAutomatic) {
-                val hasIncome = repository.hasAnyIncome()
-                if (!hasIncome) {
+            try {
+                // Regra de negócio crítica #1 — DESPESA exige histórico de RECEITA prévio.
+                // Guarda automática (isAutomatic=true, gastos fixos) não passa por essa checagem
+                // porque já pressupõe orçamento configurado pelo próprio usuário.
+                if (type == TransactionType.DESPESA && !isAutomatic && !repository.hasAnyIncome()) {
                     _saveState.value = TransactionSaveState.Error(
                         "Você precisa registrar pelo menos uma receita antes de declarar uma despesa."
                     )
                     return@launch
                 }
-            }
 
-            try {
                 repository.createTransaction(title, amount, type, category, isAutomatic)
                 fetchTransactions()
-
-
                 _saveState.value = TransactionSaveState.Success
             } catch (e: Exception) {
                 _saveState.value = TransactionSaveState.Error("Falha ao criar transação: ${e.message}")
@@ -86,13 +82,20 @@ class TransactionViewModel(private val userId: String) : ViewModel() {
 
     fun updateTransaction(transaction: TransactionModel) {
         viewModelScope.launch {
+            _saveState.value = TransactionSaveState.Saving
             try {
                 repository.updateTransaction(transaction)
                 fetchTransactions()
+                _saveState.value = TransactionSaveState.Success
             } catch (e: Exception) {
-                _uiState.value = TransactionUiState.Error("Falha ao atualizar transação: ${e.message}")
+                _saveState.value = TransactionSaveState.Error("Falha ao atualizar transação: ${e.message}")
             }
         }
+    }
+
+    fun resetSaveState() {
+        // Um envio em andamento não pode ser esquecido: reabrir o formulário permitiria repeti-lo.
+        if (_saveState.value !is TransactionSaveState.Saving) _saveState.value = TransactionSaveState.Idle
     }
 
     fun deleteTransaction(transaction: TransactionModel) {

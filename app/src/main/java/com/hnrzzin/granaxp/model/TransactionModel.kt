@@ -1,6 +1,7 @@
 package com.hnrzzin.granaxp.model
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.PropertyName
 enum class TransactionType {
     RECEITA,
     DESPESA
@@ -13,5 +14,7 @@ data class TransactionModel(
     val amount: Double = 0.0,
     val type: TransactionType = TransactionType.DESPESA,
     val date: Timestamp = Timestamp.now(),
-    val isAutomatic: Boolean = false
+    // Nome já usado nos documentos gravados: não trocar por "isAutomatic".
+    @get:PropertyName("automatic") @set:PropertyName("automatic")
+    var isAutomatic: Boolean = false
 )

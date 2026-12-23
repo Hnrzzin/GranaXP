@@ -1,6 +1,5 @@
 package com.hnrzzin.granaxp.ui.theme.screens.auth
 
-import android.util.Log
 import android.util.Patterns
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -25,6 +24,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hnrzzin.granaxp.ui.theme.GranaXPTheme
 import com.hnrzzin.granaxp.viewmodel.AuthUiState
 import com.hnrzzin.granaxp.viewmodel.AuthViewModel
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 
 private const val MIN_PASSWORD_LENGTH = 6
 
@@ -59,9 +60,14 @@ fun RegisterScreen(
             password.length >= MIN_PASSWORD_LENGTH &&
             confirmPassword == password
 
+    // Login e cadastro dividem o mesmo estado: o aviso de uma tela não pode aparecer na outra.
+    DisposableEffect(viewModel) {
+        viewModel.clearMessage()
+        onDispose { viewModel.clearMessage() }
+    }
+
     LaunchedEffect(uiState) {
         if (uiState is AuthUiState.Authenticated) {
-            Log.d("TraceRegister", "RegisterScreen: Estado mudou para Authenticated. Disparando navegação para Home.")
             onRegisterSuccess()
         }
     }
@@ -83,6 +89,8 @@ fun RegisterScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 24.dp, vertical = 32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -126,7 +134,8 @@ fun RegisterScreen(
                         IconButton(onClick = { passwordVisible = !passwordVisible }) {
                             Icon(
                                 if (passwordVisible) Icons.Default.VisibilityOff
-                                else Icons.Default.Visibility, null
+                                else Icons.Default.Visibility,
+                                if (passwordVisible) "Ocultar senha" else "Mostrar senha"
                             )
                         }
                     },
@@ -149,7 +158,8 @@ fun RegisterScreen(
                         IconButton(onClick = { confirmPasswordVisible = !confirmPasswordVisible }) {
                             Icon(
                                 if (confirmPasswordVisible) Icons.Default.VisibilityOff
-                                else Icons.Default.Visibility, null
+                                else Icons.Default.Visibility,
+                                if (confirmPasswordVisible) "Ocultar senha" else "Mostrar senha"
                             )
                         }
                     },
@@ -179,7 +189,6 @@ fun RegisterScreen(
                     onClick = {
                         attemptedSubmit = true
                         if (isFormValid) {
-                            Log.d("TraceRegister", "RegisterScreen: Botão clicado. Enviando dados: email=$email")
                             viewModel.register(name = name, email = email, pass = password)
                         }
                     },

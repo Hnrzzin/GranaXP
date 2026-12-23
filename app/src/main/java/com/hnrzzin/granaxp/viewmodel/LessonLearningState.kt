@@ -88,18 +88,25 @@ private fun lessonIsUnlocked(index: Int, lessons: List<LessonWithProgress>): Boo
     return previous.isCompleted
 }
 
+/** Troca só o progresso, mantendo o catálogo já carregado. */
+internal fun LessonUiState.Success.withProgress(
+    progressList: List<LessonProgressModel>,
+): LessonUiState.Success {
+    fun updated(lessons: List<LessonWithProgress>) = lessons.map { item ->
+        item.copy(progress = progressList.find { it.lessonId == item.lesson.id })
+    }
+    return copy(
+        modules = modules.map { it.copy(lessons = updated(it.lessons)) },
+        legacyLessons = updated(legacyLessons),
+    )
+}
+
 internal fun buildLearningContent(
     modules: List<ModuleModel>,
     allLessons: List<LessonModel>,
     progressList: List<LessonProgressModel>,
 ): LessonUiState.Success {
-    val moduleIds = modules.map { it.idModule }.toSet()
-    val orphanLessons = allLessons.filter {
-        it.moduleId.isNotBlank() && it.moduleId !in moduleIds
-    }
-    check(orphanLessons.isEmpty()) {
-        "Há lições vinculadas a módulos inexistentes."
-    }
+    // Lição com módulo inexistente fica de fora: um erro no catálogo não pode esconder a trilha toda.
     val lessonsByModule = allLessons.filter { it.moduleId.isNotBlank() }.groupBy { it.moduleId }
 
     fun withProgress(lessons: List<LessonModel>): List<LessonWithProgress> = lessons.map { lesson ->
